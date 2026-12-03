@@ -32,6 +32,8 @@
   --pc: #5856d6;
   --pr: #30b0c7;
   --pa: #a2845e; /* 경매장: system brown — far from every person colour */
+  --map-yellow: #ffcc00; /* 경매장 배치도 areas, after the poster's yellow / purple */
+  --map-purple: #af52de;
 
   /* liquid glass (top bar, toast) */
   --glass: rgba(245, 245, 247, 0.72);
@@ -77,6 +79,8 @@
   --pc: #5e5ce6;
   --pr: #40c8e0;
   --pa: #ac8e68;
+  --map-yellow: #ffd60a;
+  --map-purple: #bf5af2;
   --glass: rgba(28, 28, 30, 0.72);
   --glass-highlight: rgba(255, 255, 255, 0.14);
   --hud: rgba(58, 58, 60, 0.86);
@@ -108,6 +112,8 @@
     --pc: #5e5ce6;
     --pr: #40c8e0;
     --pa: #ac8e68;
+    --map-yellow: #ffd60a;
+    --map-purple: #bf5af2;
     --glass: rgba(28, 28, 30, 0.72);
     --glass-highlight: rgba(255, 255, 255, 0.14);
     --hud: rgba(58, 58, 60, 0.86);
@@ -240,13 +246,14 @@ button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer
   top: 2px;
   bottom: 2px;
   left: 2px;
-  width: calc((100% - 4px) / 2);
+  width: calc((100% - 4px) / 3); /* 진행 중 · 완료 · 경매장 */
   border-radius: 7px;
   background: var(--seg-selected);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 1px 1px rgba(0, 0, 0, 0.04);
   transition: transform 0.4s var(--ease);
 }
 .segmented[data-sel="done"] .seg-thumb { transform: translateX(100%); }
+.segmented[data-sel="map"] .seg-thumb { transform: translateX(200%); }
 .segmented button {
   position: relative;
   z-index: 1;
@@ -1438,6 +1445,101 @@ dialog.is-closing::backdrop { animation: fade-out 0.22s var(--ease) forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(20px) scale(0.92); } }
 .toast.is-in { animation: toast-in 0.5s cubic-bezier(0.34, 1.35, 0.64, 1) both; }
 
+/* ---------------------------------------------------------------- 경매장 tab: 배치도 + 중도매인 번호 검색 */
+
+.map-view {
+  display: grid;
+  gap: 12px;
+  padding: 16px 12px 12px;
+  border-radius: var(--r-lane);
+  background: var(--secondary-background);
+  border: 0.5px solid var(--separator);
+}
+.map-head { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.map-title { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.map-title h2 { margin: 0; font-size: 20px; line-height: 25px; font-weight: 600; letter-spacing: -0.03em; }
+.map-title p { margin: 0; font-size: 13px; line-height: 18px; color: var(--secondary-label); }
+.map-zoom { display: flex; gap: 6px; }
+.map-zoom .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+.map-find { display: grid; gap: 6px; padding: 0 4px; }
+.map-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--fill);
+  color: var(--label);
+  font: inherit;
+  font-size: 17px; /* ≥16px: iOS does not zoom the page when it gets focus */
+  font-variant-numeric: tabular-nums;
+}
+.map-search:focus-visible { outline: 3px solid var(--ring); outline-offset: 0; }
+.map-result { margin: 0; font-size: 13px; line-height: 18px; color: var(--secondary-label); }
+.map-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.map-chips .chip { min-height: 32px; padding: 0 12px; border: 0.5px solid var(--separator); border-radius: 16px; background: var(--fill); font-size: 15px; font-variant-numeric: tabular-nums; }
+
+/* the map scrolls inside its own box (both ways) so the page itself never scrolls sideways */
+.map-scroll {
+  position: relative;
+  overflow: auto;
+  max-height: min(70dvh, 760px);
+  border-radius: var(--r-card);
+  border: 0.5px solid var(--separator);
+  background: #f5f8fc; /* = the drawing's own paper colour, so the edges do not show */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.map-canvas { position: relative; container-type: inline-size; } /* width set in px by the zoom; labels scale with it (cqw) */
+.map-floor { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.map-area {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.map-area span { padding: 0 4px; color: #1d1d1f; font-size: 1.15cqw; font-weight: 700; letter-spacing: -0.02em; text-align: center; line-height: 1.2; }
+.map-area.is-yellow { background: color-mix(in srgb, var(--map-yellow) 38%, transparent); }
+.map-area.is-purple { background: color-mix(in srgb, var(--map-purple) 20%, transparent); }
+.map-area.is-gray { background: rgba(120, 120, 128, 0.22); }
+.stall {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(0, 64, 160, 0.45);
+  border-radius: 2px;
+  background: rgba(214, 232, 255, 0.92);
+  color: #0b3a7e;
+  font-size: 0.86cqw;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  cursor: pointer;
+}
+.stall.is-tall { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -0.12em; font-size: 0.74cqw; }
+.stall.is-red { border: 2px solid #e5241b; }
+.stall:hover { background: #fff; }
+/* found: blinks (6 times, ~3.6 s) and then stays marked until the next search */
+.stall.is-found {
+  z-index: 3;
+  background: var(--map-yellow);
+  color: #1d1d1f;
+  outline: 3px solid #ff3b30;
+  outline-offset: 2px;
+  animation: stall-blink 0.6s steps(1, end) 6;
+}
+@keyframes stall-blink {
+  0% { background: #ff3b30; color: #fff; outline-color: #ff3b30; transform: scale(1.25); }
+  50% { background: var(--map-yellow); color: #1d1d1f; outline-color: transparent; transform: scale(1); }
+}
+.map-legend { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--secondary-label); }
+.map-legend .swatch { width: 14px; height: 10px; border: 2px solid #e5241b; border-radius: 2px; }
+/* dark: the drawing stays light (a dark-on-light plan reads best and keeps the poster colours true) */
+@media (prefers-reduced-motion: reduce) { .stall.is-found { animation: none; } }
+
 /* ---------------------------------------------------------------- responsive */
 
 @media (max-width: 960px) {
@@ -1470,8 +1572,10 @@ dialog.is-closing::backdrop { animation: fade-out 0.22s var(--ease) forwards; }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes sheet-down { to { transform: translateY(100%); } }
 @media (max-width: 430px) {
+  /* three tabs (진행 중 · 완료 · 경매장): the app keeps its mark, its name gives the room to the status */
+  .app-title { display: none; }
   .sync { font-size: 12px; line-height: 15px; }
-  .segmented button { padding: 0 11px; }
+  .segmented button { padding: 0 9px; }
 }
 @media (max-width: 350px) {
   .app-name { display: none; } /* iPhone SE width: give the status and the control the room */

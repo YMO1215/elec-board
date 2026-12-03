@@ -25,6 +25,7 @@ import { POLL_MS, createSync } from "./sync.js";
 import { deletePhotoFiles, fetchPhoto, fileSafe, photoName, photoSrc, saveBlob, shrinkPhoto, uploadPhoto } from "./photo.js";
 import { makeZip } from "./zip.js";
 import { SITE, fetchTwilight, twilightText } from "./twilight.js";
+import { renderAuctionMap } from "./auctionview.js";
 import { fetchUsage, formatBytes, usageEl } from "./usage.js";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -60,8 +61,8 @@ function setContactsOpen(open) {
 }
 let contactFilter = "all"; // all | none | <category id>
 let dragging = false;
-const viewFromHash = () => (location.hash === "#trash" ? "trash" : location.hash === "#done" ? "done" : "board");
-let view = viewFromHash(); // board | done | trash (trash lives inside the 완료 screen)
+const viewFromHash = () => ({ "#trash": "trash", "#done": "done", "#map": "map" }[location.hash] ?? "board");
+let view = viewFromHash(); // board | done | trash (trash lives inside the 완료 screen) | map (경매장 배치도)
 
 /** Optional board key: open the board once with `#k=<key>` and it is remembered. */
 function readKey() {
@@ -2071,12 +2072,21 @@ function render() {
   nDone.textContent = done ? String(done) : "";
   setCount(nActive, "active", active);
   setCount(nDone, "done", done);
-  const onDone = view !== "board";
-  document.getElementById("seg").dataset.sel = onDone ? "done" : "board"; // slides the thumb
-  document.getElementById("segBoard").setAttribute("aria-pressed", String(!onDone));
+  const onDone = view === "done" || view === "trash";
+  const onMap = view === "map";
+  document.getElementById("seg").dataset.sel = onMap ? "map" : onDone ? "done" : "board"; // slides the thumb
+  document.getElementById("segBoard").setAttribute("aria-pressed", String(view === "board"));
   document.getElementById("segDone").setAttribute("aria-pressed", String(onDone));
-  document.getElementById("board").hidden = onDone;
+  document.getElementById("segMap").setAttribute("aria-pressed", String(onMap));
+  document.getElementById("board").hidden = view !== "board";
   document.getElementById("done").hidden = !onDone;
+  const mapView = document.getElementById("mapView");
+  mapView.hidden = !onMap;
+  if (onMap) {
+    renderAuctionMap(mapView); // static: built once
+    mapView.fit?.();
+    return;
+  }
   if (view === "done") {
     renderDone();
     return;
@@ -2623,10 +2633,11 @@ function setView(next, { push = true } = {}) {
   render();
   window.scrollTo(0, 0);
 }
-// Tapping the segment that is already selected flips to the other one.
+// 진행 중 / 완료: tapping the one already selected flips to the other (as before the 경매장 tab).
 // (the trash is part of the 완료 screen, so 완료 counts as selected there)
 document.getElementById("segBoard").addEventListener("click", () => setView(view === "board" ? "done" : "board"));
-document.getElementById("segDone").addEventListener("click", () => setView(view === "board" ? "done" : "board"));
+document.getElementById("segDone").addEventListener("click", () => setView(view === "done" || view === "trash" ? "board" : "done"));
+document.getElementById("segMap").addEventListener("click", () => setView("map"));
 window.addEventListener("popstate", () => setView(viewFromHash(), { push: false }));
 
 // Local-only mode: another tab of this browser changed the board.

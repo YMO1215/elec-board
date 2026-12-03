@@ -9,6 +9,12 @@ const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const SYSTEMS = ["일반", "산업", "빙축열"];
 const STATUS = { edited: ["수정", "is-edited"], saved: ["저장", "is-saved"], computed: ["계산", "is-computed"] };
 
+/** Meter reading (지침) as typed into the Excel journal: two decimals, "" for null. */
+export function fmtReading(v) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return "";
+  return Number(v).toLocaleString("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 /** "12,345" (빙축열: one decimal), "" for null. */
 export function fmt(v, system = "") {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return "";
@@ -165,13 +171,16 @@ function dayDetail() {
   const regs = data.journal.registers;
   const edited = (key) => d.override && Object.prototype.hasOwnProperty.call(d.override, key);
   const [label, cls] = STATUS[d.status] ?? ["", ""];
+  const hasReading = d.reading && typeof d.reading === "object"; // older PC versions do not send readings
   const rows = [];
   for (const sys of SYSTEMS) {
     const rs = regs.filter((r) => r.system === sys);
     rs.forEach((r, i) => rows.push(h("tr", { class: edited(r.key) ? "is-override" : "" },
       i === 0 ? h("th", { rowspan: String(rs.length + 1), class: "jn-sys" }, sys) : null,
-      h("td", {}, r.band), h("td", { class: "num" }, fmt(d.daily?.[r.key], sys)), h("td", { class: "num" }, fmt(d.monthToDate?.[r.key], sys)))));
-    rows.push(h("tr", { class: "jn-subtotal" }, h("td", {}, "소계"), h("td", { class: "num" }, fmt(d.dailyTotal?.[sys], sys)), h("td", { class: "num" }, fmt(d.monthToDateTotal?.[sys], sys))));
+      h("td", {}, r.band), h("td", { class: "num" }, fmt(d.daily?.[r.key], sys)), h("td", { class: "num" }, fmt(d.monthToDate?.[r.key], sys)),
+      h("td", { class: "num jn-reading", title: edited(r.key) ? "사용량을 사람이 고친 칸 — 지침은 AutoBase 자동 계산값" : null },
+        hasReading ? fmtReading(d.reading[r.key]) : "—"))));
+    rows.push(h("tr", { class: "jn-subtotal" }, h("td", {}, "소계"), h("td", { class: "num" }, fmt(d.dailyTotal?.[sys], sys)), h("td", { class: "num" }, fmt(d.monthToDateTotal?.[sys], sys)), h("td", { class: "jn-reading" })));
   }
   const date = new Date(`${d.date}T00:00:00`);
   return h("section", { class: "jn-day-detail" },
@@ -188,10 +197,14 @@ function dayDetail() {
       ? h("p", { class: "jn-edited" }, `수정됨${d.editedBy || d.editedAt ? ` (${[d.editedBy, d.editedAt].filter(Boolean).join(", ")})` : ""} — 주황색 칸`)
       : null,
     h("table", { class: "jn-table" },
-      h("thead", {}, h("tr", {}, h("th", {}, "계통"), h("th", {}, "시간대"), h("th", { class: "num" }, "일일 사용량"), h("th", { class: "num" }, "월 누계"))),
+      h("thead", {}, h("tr", {}, h("th", {}, "계통"), h("th", {}, "시간대"), h("th", { class: "num" }, "일일 사용량"), h("th", { class: "num" }, "월 누계"),
+        h("th", { class: "num jn-reading" }, "엑셀 입력값", h("small", {}, "금일 지침")))),
       h("tbody", {}, rows),
-      h("tfoot", {}, h("tr", {}, h("th", { colspan: "2" }, "전체 합계"), h("td", { class: "num" }, fmt(d.dailyTotal?.전체)), h("td", { class: "num" }, fmt(d.monthToDateTotal?.전체))))),
-    h("p", { class: "jn-unit" }, "단위 kWh · 일지날짜 값 = 다음 날 ", String(data.journal.readingHour ?? 7), "시 검침 지침 기준"),
+      h("tfoot", {}, h("tr", {}, h("th", { colspan: "2" }, "전체 합계"), h("td", { class: "num" }, fmt(d.dailyTotal?.전체)), h("td", { class: "num" }, fmt(d.monthToDateTotal?.전체)), h("td", { class: "jn-reading" })))),
+    h("p", { class: "jn-unit" }, "사용량 단위 kWh · 일지날짜 값 = 다음 날 ", String(data.journal.readingHour ?? 7), "시 검침 지침 기준 · ",
+      hasReading
+        ? `엑셀 입력값 = ${d.readAt ?? ""} 환산지침 (일일 사용량 = (금일 지침 − 전일 지침) × 배율)`
+        : "엑셀 입력값(금일 지침)은 전기실 PC의 검침일지 프로그램을 업데이트하면 표시됩니다"),
     h("h4", {}, "점검 결과"),
     h("table", { class: "jn-table jn-inspect" },
       h("thead", {}, h("tr", {}, h("th", {}, "항목"), h("th", {}, "결과"), h("th", {}, "비고"))),

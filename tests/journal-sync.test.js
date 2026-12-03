@@ -149,6 +149,22 @@ test("handleJournalGet: 404 before any upload, JSON meta, day and month print, b
   assert.equal((await handleJournalGet({ method: "GET", query: { print: "2025-01-01" } }, { store, fetchImpl: blob.fetchImpl })).status, 404);
 });
 
+test("엑셀 입력값: each day's 금일 지침 and its time come through to the screen; shown with two decimals", async () => {
+  resetJournalCache();
+  const store = memoryStore();
+  const blob = fakeBlob();
+  await upload(store, blob, fakePackage(), 1);
+  const { journal } = (await handleJournalGet({ method: "GET" }, { store, fetchImpl: blob.fetchImpl })).json;
+  const d = journal.days.find((x) => x.date === "2026-11-03");
+  assert.deepEqual(Object.keys(d.reading), ["GM", "GP", "GL", "IM", "IP", "IL", "SD", "SN"]);
+  assert.equal(d.readAt, "2026-11-04 07:00");
+  const prev = journal.days.find((x) => x.date === "2026-11-02");
+  assert.ok(Math.abs((d.reading.GM - prev.reading.GM) * 7200 - d.daily.GM) < 7200 * 0.01, "(금일 − 전일) × 배율 ≈ 일일 사용량");
+  const { fmtReading } = await import("../js/journalview.js");
+  assert.equal(fmtReading(12345.6), "12,345.60");
+  assert.equal(fmtReading(null), "");
+});
+
 test("readZip refuses too many entries and too much unzipped data", () => {
   const zip = makeZip({ "a.txt": "x".repeat(1000), "b.txt": "y" });
   assert.throws(() => readZip(zip, { maxEntries: 1 }), /항목이 너무 많음/);

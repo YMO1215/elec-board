@@ -45,6 +45,8 @@ const sumBy = (vals) => {
 export function fakePackage({ packageId = "20261204013516-2d728c10", from = "2026-11-01", to = "2026-12-02", edited = ["2026-12-01"], gaps = ["2026-11-15"] } = {}) {
   const ds = dates(from, to);
   const mtd = {};
+  const MULT = { 일반: 7200, 산업: 1800, 빙축열: 720 }; // like 설정.예시.json
+  const meter = Object.fromEntries(REGISTERS.map((r, k) => [r.key, 1000 + k * 111.11])); // 금일 지침 carried day by day
   const days = ds.map((date, idx) => {
     const month = date.slice(0, 7);
     if (!mtd[month]) mtd[month] = Object.fromEntries(REGISTERS.map((r) => [r.key, 0]));
@@ -53,7 +55,11 @@ export function fakePackage({ packageId = "20261204013516-2d728c10", from = "202
     const isEdited = edited.includes(date);
     const override = isEdited ? { GM: daily.GM } : {};
     for (const r of REGISTERS) mtd[month][r.key] = r1(mtd[month][r.key] + daily[r.key]);
+    for (const r of REGISTERS) meter[r.key] += daily[r.key] / MULT[r.system]; // (금일 − 전일) × 배율 = 일일 사용량
+    const next = new Date(`${date}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1);
     return {
+      reading: Object.fromEntries(REGISTERS.map((r) => [r.key, Math.round(meter[r.key] * 100) / 100])),
+      readAt: `${next.toISOString().slice(0, 10)} 07:00`,
       date, weekday: wd, holiday: wd === "일", status: isEdited ? "edited" : idx % 9 === 0 ? "computed" : "saved",
       ok: !gaps.includes(date), estHours: gaps.includes(date) ? 3 : 0,
       daily, dailyTotal: sumBy(daily), monthToDate: { ...mtd[month] }, monthToDateTotal: sumBy(mtd[month]), override,

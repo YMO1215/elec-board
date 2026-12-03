@@ -1,8 +1,23 @@
 // 경매장 tab: the 중도매인 잔품처리장 배치도 drawn on the 지상1층 floor plan, searchable by 중도매인 번호.
-// Typing a number scrolls its stall to the middle of the map and makes it blink.
+// Typing a number scrolls its stall to the middle of the map and makes it blink, and lists its 25년 breakers
+// (core · 분전반 · 좌/우 번호) with those cores blinking on the map.
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { AREAS, FLOOR, STALLS } from "./auctionmap.js";
+import { BREAKERS } from "./breakers.js";
+
+// The four stair cores whose EPS rooms hold the 1층 분전반 (% of the floor image, measured on the drawing).
+const CORES = [
+  { core: 1, x: 20.23, y: 25.44, w: 14.05, h: 15.0 }, // 좌측 상단
+  { core: 2, x: 60.52, y: 25.44, w: 11.62, h: 15.0 }, // 우측 상단
+  { core: 5, x: 22.54, y: 77.21, w: 11.74, h: 10.58 }, // 좌측 하단
+  { core: 6, x: 60.52, y: 77.21, w: 7.23, h: 11.76 }, // 우측 하단
+];
+
+/** The 25년 breakers of one 중도매인, in panel order. */
+export function breakersOf(n, list = BREAKERS) {
+  return list.filter((b) => b.n === n);
+}
 
 const MAX_SCALE = 4; // × the base width; the minimum shows the whole floor inside the box
 const STEP = 1.35; // − / + buttons
@@ -39,8 +54,9 @@ export function renderAuctionMap(section) {
   if (built) return;
   built = true;
 
-  const result = h("p", { class: "map-result", role: "status", "aria-live": "polite" }, "번호를 입력하면 그 자리로 이동해 깜빡여요");
+  const result = h("p", { class: "map-result", role: "status", "aria-live": "polite" }, "번호를 입력하면 그 자리와 차단기 위치를 보여줘요");
   const chips = h("div", { class: "map-chips", hidden: true });
+  const breakers = h("div", { class: "map-breakers", hidden: true });
   const input = h("input", {
     class: "map-search", type: "search", inputmode: "numeric", enterkeyhint: "search", autocomplete: "off",
     placeholder: "중도매인 번호 (예: 127)", "aria-label": "중도매인 번호 검색", maxlength: "6",
@@ -49,6 +65,8 @@ export function renderAuctionMap(section) {
   const canvas = h("div", { class: "map-canvas", style: `aspect-ratio: ${FLOOR.width} / ${FLOOR.height}` },
     h("img", { class: "map-floor", src: FLOOR.src, alt: "지상 1층 평면도", draggable: "false", decoding: "async" }),
     AREAS.map((a) => h("div", { class: `map-area is-${a.kind}`, style: pos(a), "aria-hidden": "true" }, h("span", {}, a.name))),
+    CORES.map((c) => h("div", { class: "core-mark", style: pos(c), dataset: { core: c.core }, "aria-hidden": "true" },
+      h("span", {}, `${c.core}번 코어`))),
     STALLS.map((s) => h("button", {
       class: `stall${s.red ? " is-red" : ""}${narrow(s) && s.n.length > 1 ? " is-tall" : ""}`, type: "button", // tall = numbers run top to bottom
       style: pos(s), dataset: { n: s.n }, "aria-label": `중도매인 ${s.n}번`,
@@ -63,9 +81,9 @@ export function renderAuctionMap(section) {
     h("header", { class: "map-head" },
       h("div", { class: "map-title" }, h("h2", { id: "map-title" }, "경매장 배치도"), h("p", {}, "중도매인 잔품처리장 · 2025")),
       h("div", { class: "map-zoom" }, zoomOut, zoomIn)),
-    h("div", { class: "map-find" }, input, result, chips),
+    h("div", { class: "map-find" }, input, result, chips, breakers),
     scroller,
-    h("p", { class: "map-legend" }, h("i", { class: "swatch is-red", "aria-hidden": "true" }), "빨간 테두리 = 원본 배치도에 빨간색으로 표시된 칸",
+    h("p", { class: "map-legend" }, h("i", { class: "swatch is-red", "aria-hidden": "true" }), "빨간 테두리 = 차단기가 2개인 자리(신설 회로)",
       h("span", { class: "map-howto" }, matchMedia("(pointer: coarse)").matches ? "두 손가락으로 확대·축소" : "마우스 휠로 확대·축소")));
 
   // phones start wider than the screen (numbers stay readable, pan sideways); PC fits the column
@@ -146,11 +164,36 @@ export function renderAuctionMap(section) {
     }
   }
 
+  /** Light up the cores whose panels feed this 중도매인 (blink, then stay marked). */
+  function markCores(cores) {
+    for (const el of canvas.querySelectorAll(".core-mark")) {
+      el.classList.remove("is-hit");
+      if (cores.includes(Number(el.dataset.core))) { void el.offsetWidth; el.classList.add("is-hit"); }
+    }
+  }
+
+  /** "차단기 위치 (25년)" card: one row per breaker; a row tap brings its core into view. */
+  function paintBreakers(n) {
+    const list = n ? breakersOf(n) : [];
+    breakers.hidden = !list.length;
+    markCores([...new Set(list.map((b) => b.core))]);
+    if (!list.length) { breakers.replaceChildren(); return; }
+    breakers.replaceChildren(
+      h("p", { class: "brk-title" }, `${n}번 차단기 위치`, h("span", {}, list.length > 1 ? ` · ${list.length}개` : ""), h("span", { class: "brk-year" }, "2025년 배치")),
+      h("ul", { class: "brk-list" }, list.map((b) => h("li", {},
+        h("button", { class: "brk", type: "button", "aria-label": `${b.core}번 코어 분전반 ${b.panel} ${b.side} ${b.no}번, 지도에서 보기`,
+          onClick: () => centre(canvas.querySelector(`.core-mark[data-core="${b.core}"]`)) },
+        h("span", { class: "brk-core" }, `${b.core}번 코어`),
+        h("span", { class: "brk-main" }, h("b", {}, `${b.side} ${b.no}번`), ` · 분전반 ${b.panel}`),
+        h("span", { class: "brk-sub" }, [`이름표 ${b.label}`, b.pillar, b.old && b.old !== b.label ? `예전 ${b.old}` : ""].filter(Boolean).join(" · ")))))));
+  }
+
   function paint(go = true) {
     const { n, exact, more } = matchStalls(STALLS, input.value);
     chips.replaceChildren(...more.map((s) => h("button", { class: "chip", type: "button", onClick: () => { input.value = s.n; paint(); } }, s.n)));
     chips.hidden = !more.length;
-    if (!n) { result.textContent = "번호를 입력하면 그 자리로 이동해 깜빡여요"; found?.classList.remove("is-found"); found = null; return; }
+    paintBreakers(exact || breakersOf(n).length ? n : "");
+    if (!n) { result.textContent = "번호를 입력하면 그 자리와 차단기 위치를 보여줘요"; found?.classList.remove("is-found"); found = null; return; }
     if (exact) {
       result.textContent = `중도매인 ${n}번 위치`;
       if (go) show(canvas.querySelector(`.stall[data-n="${n}"]`));

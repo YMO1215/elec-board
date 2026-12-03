@@ -2,7 +2,29 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { AREAS, STALLS } from "../js/auctionmap.js";
-import { matchStalls, normNo } from "../js/auctionview.js";
+import { BREAKERS } from "../js/breakers.js";
+import { breakersOf, matchStalls, normNo } from "../js/auctionview.js";
+
+test("every stall on the map has its 25년 breaker(s); red-outlined stalls are exactly those with two", () => {
+  const onMap = new Set(STALLS.map((s) => s.n));
+  const withBreaker = new Set(BREAKERS.map((b) => b.n));
+  assert.deepEqual([...onMap].filter((n) => !withBreaker.has(n)), []);
+  assert.deepEqual([...withBreaker].filter((n) => !onMap.has(n)), []);
+  const two = STALLS.filter((s) => breakersOf(s.n).length === 2).map((s) => s.n).sort();
+  const red = STALLS.filter((s) => s.red).map((s) => s.n).sort();
+  assert.deepEqual(two, red);
+  for (const b of BREAKERS) {
+    assert.ok([1, 2, 5, 6].includes(b.core), JSON.stringify(b));
+    assert.match(b.panel, /^LN-1-[ABEF]1$/);
+    assert.ok(["좌", "우"].includes(b.side) && b.no > 0);
+  }
+});
+
+test("breakersOf: spot checks against the sheet", () => {
+  assert.deepEqual(breakersOf("127").map((b) => `${b.core}-${b.side}${b.no}`), ["1-좌13", "1-우11"]);
+  assert.deepEqual(breakersOf("229").map((b) => [b.panel, b.label, b.pillar]), [["LN-1-F1", "6-좌13", "C10 기둥"]]);
+  assert.deepEqual(breakersOf("999"), []);
+});
 
 test("every 중도매인 number is on the map once, inside the floor image", () => {
   const nums = STALLS.map((s) => s.n);

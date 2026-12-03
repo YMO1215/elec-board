@@ -1537,11 +1537,50 @@ dialog.is-closing::backdrop { animation: fade-out 0.22s var(--ease) forwards; }
   50% { background: var(--map-yellow); color: #1d1d1f; outline-color: transparent; transform: scale(1); }
 }
 .map-legend { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--secondary-label); }
+/* the stair cores holding the 분전반: quiet outline + name; the ones feeding the searched 중도매인 blink green */
+.core-mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 2px dashed rgba(52, 199, 89, 0.55);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.core-mark span { padding: 0.1cqw 0.5cqw; border-radius: 0.4cqw; background: rgba(255, 255, 255, 0.85); color: #1b7f3b; font-size: 0.95cqw; font-weight: 700; white-space: nowrap; }
+.core-mark.is-hit { z-index: 2; border: 3px solid #34c759; background: rgba(52, 199, 89, 0.22); animation: core-blink 0.6s steps(1, end) 6; }
+.core-mark.is-hit span { background: #34c759; color: #fff; }
+@keyframes core-blink { 0% { background: rgba(52, 199, 89, 0.6); } 50% { background: rgba(52, 199, 89, 0.08); } }
+
+/* 차단기 위치 card under the search box */
+.map-breakers { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-card); background: color-mix(in srgb, var(--success) 10%, var(--secondary-background)); border: 0.5px solid color-mix(in srgb, var(--success) 40%, transparent); }
+.brk-title { display: flex; align-items: baseline; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; }
+.brk-title span { font-weight: 500; color: var(--secondary-label); }
+.brk-title .brk-year { margin-left: auto; font-size: 12px; }
+.brk-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.brk {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0.5px solid var(--separator);
+  border-radius: var(--r-control);
+  background: var(--secondary-background);
+  text-align: left;
+}
+.brk:active { transform: scale(0.98); }
+.brk-core { grid-row: 1 / span 2; display: grid; place-items: center; min-width: 64px; padding: 6px 8px; border-radius: 8px; background: var(--success); color: #fff; font-size: 14px; line-height: 18px; font-weight: 700; white-space: nowrap; }
+.brk-main { font-size: 15px; line-height: 20px; }
+.brk-main b { font-size: 17px; }
+.brk-sub { font-size: 12px; line-height: 16px; color: var(--secondary-label); }
+
 .map-legend { flex-wrap: wrap; }
 .map-legend .swatch { width: 14px; height: 10px; border: 2px solid #e5241b; border-radius: 2px; }
 .map-howto { margin-left: auto; }
 /* dark: the drawing stays light (a dark-on-light plan reads best and keeps the poster colours true) */
-@media (prefers-reduced-motion: reduce) { .stall.is-found { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .stall.is-found, .core-mark.is-hit { animation: none; } }
 
 /* ---------------------------------------------------------------- responsive */
 

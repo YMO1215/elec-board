@@ -1576,6 +1576,47 @@ dialog.is-closing::backdrop { animation: fade-out 0.22s var(--ease) forwards; }
 .brk-main b { font-size: 17px; }
 .brk-sub { font-size: 12px; line-height: 16px; color: var(--secondary-label); }
 
+/* 분전반 차단기표 under the map: tabs per core, 좌 | 우 banks side by side, compact rows */
+.panel-table { display: grid; gap: 8px; margin-top: 4px; padding: 12px 4px 0; border-top: 0.5px solid var(--separator); }
+.pt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pt-head h3 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 700; }
+.pt-head h3 span { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--secondary-label); }
+.pt-tabs { display: flex; gap: 4px; margin-left: auto; padding: 2px; border-radius: 9px; background: var(--fill); }
+.pt-tab { min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.pt-tab[aria-pressed="true"] { background: var(--seg-selected); font-weight: 700; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1); }
+.pt-sub { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 18px; color: var(--secondary-label); }
+.pt-idle { margin-left: auto; font-size: 13px; }
+.pt-banks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.pt-side { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--secondary-label); }
+.pt-rows { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.pt-row {
+  display: grid;
+  grid-template-columns: 2.2em 4.2em minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--fill);
+  font-variant-numeric: tabular-nums;
+}
+.pt-row.is-hit { background: color-mix(in srgb, var(--success) 22%, var(--secondary-background)); box-shadow: inset 0 0 0 2px var(--success); }
+.pt-no { color: var(--secondary-label); font-size: 13px; text-align: right; }
+.pt-who { justify-self: start; min-height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--secondary-background); color: var(--tint); font-size: 15px; font-weight: 700; }
+.pt-note { font-size: 13px; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-note.is-idle { color: var(--tertiary-label); }
+.pt-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--secondary-label); }
+.pt-label i { margin-left: 6px; font-style: normal; color: var(--warning); font-weight: 600; }
+@media (max-width: 620px) {
+  .pt-tabs { margin-left: 0; width: 100%; }
+  .pt-tab { flex: 1; padding: 0 4px; }
+  .pt-banks { gap: 6px; }
+  /* phones: number + 자리 on the line, 이름표 · 기둥 under them */
+  .pt-row { grid-template-columns: 1.8em minmax(0, 1fr); row-gap: 0; padding: 4px 6px; }
+  .pt-label { grid-column: 2; }
+  .pt-label i { margin-left: 4px; }
+}
+
 .map-legend { flex-wrap: wrap; }
 .map-legend .swatch { width: 14px; height: 10px; border: 2px solid #e5241b; border-radius: 2px; }
 .map-howto { margin-left: auto; }

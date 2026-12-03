@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { AREAS, STALLS } from "../js/auctionmap.js";
-import { BREAKERS } from "../js/breakers.js";
+import { BREAKERS, PANELS } from "../js/breakers.js";
+
+test("panel table: four cores, every 중도매인 breaker appears in its core's table", () => {
+  assert.deepEqual(PANELS.map((p) => `${p.core}:${p.panel}`), ["1:LN-1-A1", "2:LN-1-B1", "5:LN-1-E1", "6:LN-1-F1"]);
+  for (const b of BREAKERS) {
+    const p = PANELS.find((x) => x.core === b.core);
+    assert.ok(p.rows.some((r) => r.side === b.side && r.no === b.no && r.n === b.n), JSON.stringify(b));
+  }
+  for (const p of PANELS) for (const r of p.rows) assert.ok(Boolean(r.n) !== Boolean(r.note), JSON.stringify(r)); // one or the other
+});
 import { breakersOf, matchStalls, normNo } from "../js/auctionview.js";
 
 test("every stall on the map has its 25년 breaker(s); red-outlined stalls are exactly those with two", () => {

@@ -4,7 +4,9 @@
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { AREAS, FLOOR, STALLS } from "./auctionmap.js";
-import { BREAKERS } from "./breakers.js";
+import { BREAKERS, PANELS } from "./breakers.js";
+
+const IDLE = /^(철거|미사용|OFF|SPARE|확인불가)$/; // breakers with nobody on them: hidden in the table unless asked for
 
 // The four stair cores whose EPS rooms hold the 1층 분전반 (% of the floor image, measured on the drawing).
 const CORES = [
@@ -57,6 +59,10 @@ export function renderAuctionMap(section) {
   const result = h("p", { class: "map-result", role: "status", "aria-live": "polite" }, "번호를 입력하면 그 자리와 차단기 위치를 보여줘요");
   const chips = h("div", { class: "map-chips", hidden: true });
   const breakers = h("div", { class: "map-breakers", hidden: true });
+  const panelTable = h("section", { class: "panel-table", "aria-label": "분전반 차단기표" });
+  let tableCore = PANELS[0]?.core ?? 1;
+  let showIdle = false;
+  let hitNo = ""; // the searched 중도매인: its rows are highlighted in the table
   const input = h("input", {
     class: "map-search", type: "search", inputmode: "numeric", enterkeyhint: "search", autocomplete: "off",
     placeholder: "중도매인 번호 (예: 127)", "aria-label": "중도매인 번호 검색", maxlength: "6",
@@ -84,7 +90,37 @@ export function renderAuctionMap(section) {
     h("div", { class: "map-find" }, input, result, chips, breakers),
     scroller,
     h("p", { class: "map-legend" }, h("i", { class: "swatch is-red", "aria-hidden": "true" }), "빨간 테두리 = 차단기가 2개인 자리(신설 회로)",
-      h("span", { class: "map-howto" }, matchMedia("(pointer: coarse)").matches ? "두 손가락으로 확대·축소" : "마우스 휠로 확대·축소")));
+      h("span", { class: "map-howto" }, matchMedia("(pointer: coarse)").matches ? "두 손가락으로 확대·축소" : "마우스 휠로 확대·축소")),
+    panelTable);
+
+  // ---- 분전반 차단기표 (2025): one core at a time, 좌 | 우 banks side by side
+  function paintTable() {
+    const p = PANELS.find((x) => x.core === tableCore) ?? PANELS[0];
+    const idle = p.rows.filter((r) => IDLE.test(r.note)).length;
+    const shown = p.rows.filter((r) => showIdle || !IDLE.test(r.note));
+    const bank = (side) => h("div", { class: "pt-bank" },
+      h("p", { class: "pt-side" }, `${side}측`),
+      h("ol", { class: "pt-rows" }, shown.filter((r) => r.side === side).map((r) => {
+        const hit = r.n && r.n === hitNo;
+        const who = r.n
+          ? h("button", { class: "pt-who", type: "button", "aria-label": `중도매인 ${r.n}번 찾기`, onClick: () => { input.value = r.n; paint(); } }, `중${r.n}`)
+          : h("span", { class: `pt-note${IDLE.test(r.note) ? " is-idle" : ""}` }, r.note);
+        return h("li", { class: `pt-row${hit ? " is-hit" : ""}` },
+          h("span", { class: "pt-no" }, String(r.no)), who,
+          h("span", { class: "pt-label" }, r.label, r.pillar ? h("i", {}, r.pillar) : null));
+      })));
+    panelTable.replaceChildren(
+      h("header", { class: "pt-head" },
+        h("h3", {}, "분전반 차단기표", h("span", {}, "2025년")),
+        h("div", { class: "pt-tabs", role: "group", "aria-label": "코어 선택" }, PANELS.map((x) => h("button", {
+          type: "button", class: "pt-tab", "aria-pressed": String(x.core === p.core),
+          onClick: () => { tableCore = x.core; paintTable(); },
+        }, `${x.core}번 코어`)))),
+      h("p", { class: "pt-sub" }, `분전반 ${p.panel} · ${["", "좌측 상단", "우측 상단", "", "", "좌측 하단", "우측 하단"][p.core]}`,
+        idle ? h("button", { class: "text-btn pt-idle", type: "button", "aria-pressed": String(showIdle),
+          onClick: () => { showIdle = !showIdle; paintTable(); } }, showIdle ? `철거·미사용 숨기기` : `철거·미사용 ${idle}개 보기`) : null),
+      h("div", { class: "pt-banks" }, bank("좌"), bank("우")));
+  }
 
   // phones start wider than the screen (numbers stay readable, pan sideways); PC fits the column
   const baseWidth = () => Math.max(scroller.clientWidth || 0, 1100);
@@ -177,6 +213,9 @@ export function renderAuctionMap(section) {
     const list = n ? breakersOf(n) : [];
     breakers.hidden = !list.length;
     markCores([...new Set(list.map((b) => b.core))]);
+    hitNo = list.length ? n : "";
+    if (list.length) tableCore = list[0].core; // the table follows the search
+    paintTable();
     if (!list.length) { breakers.replaceChildren(); return; }
     breakers.replaceChildren(
       h("p", { class: "brk-title" }, `${n}번 차단기 위치`, h("span", {}, list.length > 1 ? ` · ${list.length}개` : ""), h("span", { class: "brk-year" }, "2025년 배치")),
@@ -202,6 +241,7 @@ export function renderAuctionMap(section) {
     }
   }
 
+  paintTable(); // first core until a search picks one
   input.addEventListener("input", () => paint());
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing) return;

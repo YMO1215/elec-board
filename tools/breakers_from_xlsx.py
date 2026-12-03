@@ -16,11 +16,13 @@ def text(v):
     return "" if v is None else str(v).strip()
 
 rows, core, panel = [], None, None
+panels = []  # every breaker that has a 2025 entry (중도매인 or 철거 / 공용 …), for the table under the map
 for r in range(1, ws.max_row + 1):
     a = text(ws.cell(r, 1).value)
     if a == "위치":  # block header: 위치 | n번 코어 | 분전반 | LN-1-x1
         core = int(re.match(r"(\d+)", text(ws.cell(r, 2).value)).group(1))
         panel = text(ws.cell(r, 7).value)
+        panels.append({"core": core, "panel": panel, "rows": []})
         continue
     if core is None or a == "부하" or not a:
         continue
@@ -30,6 +32,9 @@ for r in range(1, ws.max_row + 1):
             continue
         no = int(re.sub(r"\D", "", load))
         m = re.fullmatch(r"중\s*(\d+)", now)
+        if now:  # rows with nothing in 2025 are dropped from the table
+            panels[-1]["rows"].append({"side": side, "no": no, "label": label or f"{core}-{side}{no}", "pillar": pillar,
+                                       "n": m.group(1) if m else "", "note": "" if m else now})
         if not m:
             continue  # 철거 / 미사용 / 공용 … : not a 중도매인's breaker
         rows.append({"n": m.group(1), "core": core, "panel": panel, "side": side, "no": no,
@@ -47,6 +52,15 @@ out = [
 for b in rows:
     out.append(f"  {{ n: {q(b['n'])}, core: {b['core']}, panel: {q(b['panel'])}, side: {q(b['side'])}, no: {b['no']}, "
                f"label: {q(b['label'])}, old: {q(b['old'])}, pillar: {q(b['pillar'])} }},")
+out += ["];", "",
+        "// The whole 2025 panel per core, for the table under the map: n = 중도매인 번호, or note = 철거 / 미사용 / 공용 …",
+        "export const PANELS = ["]
+for p in panels:
+    out.append(f"  {{ core: {p['core']}, panel: {q(p['panel'])}, rows: [")
+    for r in sorted(p["rows"], key=lambda r: (r["side"] != "좌", r["no"])):
+        out.append(f"    {{ side: {q(r['side'])}, no: {r['no']}, label: {q(r['label'])}, pillar: {q(r['pillar'])}, n: {q(r['n'])}, note: {q(r['note'])} }},")
+    out.append("  ] },")
 out += ["];", ""]
 open(dst, "w", encoding="utf-8", newline="\n").write("\n".join(out))
+print("panel rows:", {p["core"]: len(p["rows"]) for p in panels})
 print(f"{len(rows)} breakers for {len({b['n'] for b in rows})} 중도매인 -> {dst}")

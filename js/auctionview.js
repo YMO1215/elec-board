@@ -4,8 +4,16 @@ import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { AREAS, FLOOR, STALLS } from "./auctionmap.js";
 
-const ZOOMS = [1, 1.35, 1.8, 2.4]; // × the base width
+const MAX_SCALE = 4; // × the base width; the minimum shows the whole floor inside the box
+const STEP = 1.35; // − / + buttons
 const SUGGEST = 8;
+
+/** Wheel event -> zoom factor. A mouse notch (≈100 px) is about ×1.2; trackpad pinch (ctrlKey) moves in finer steps. */
+export function wheelFactor(e, pageHeight = 800) {
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageHeight : 1;
+  const dy = Math.max(-300, Math.min(300, e.deltaY * unit));
+  return Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0018));
+}
 
 /** "  127번 " -> "127" (digits only, no leading zeros), "" when there is no number. */
 export function normNo(q) {
@@ -23,7 +31,7 @@ export function matchStalls(stalls, q, limit = SUGGEST) {
 }
 
 let built = false;
-let zoom = 0;
+let scale = 1;
 let found = null; // the stall element blinking / ringed now
 
 /** Builds the tab once (it is static); later calls only keep the zoom fitted. */
@@ -48,8 +56,8 @@ export function renderAuctionMap(section) {
     }, s.n)));
   const scroller = h("div", { class: "map-scroll", tabindex: "-1" }, canvas);
 
-  const zoomOut = h("button", { class: "icon-btn", type: "button", "aria-label": "축소", onClick: () => setZoom(zoom - 1) }, icon("zoom-out"));
-  const zoomIn = h("button", { class: "icon-btn", type: "button", "aria-label": "확대", onClick: () => setZoom(zoom + 1) }, icon("zoom-in"));
+  const zoomOut = h("button", { class: "icon-btn", type: "button", "aria-label": "축소", onClick: () => zoomAt(scale / STEP) }, icon("zoom-out"));
+  const zoomIn = h("button", { class: "icon-btn", type: "button", "aria-label": "확대", onClick: () => zoomAt(scale * STEP) }, icon("zoom-in"));
 
   section.replaceChildren(
     h("header", { class: "map-head" },
@@ -57,18 +65,69 @@ export function renderAuctionMap(section) {
       h("div", { class: "map-zoom" }, zoomOut, zoomIn)),
     h("div", { class: "map-find" }, input, result, chips),
     scroller,
-    h("p", { class: "map-legend" }, h("i", { class: "swatch is-red", "aria-hidden": "true" }), "빨간 테두리 = 원본 배치도에 빨간색으로 표시된 칸"));
+    h("p", { class: "map-legend" }, h("i", { class: "swatch is-red", "aria-hidden": "true" }), "빨간 테두리 = 원본 배치도에 빨간색으로 표시된 칸",
+      h("span", { class: "map-howto" }, matchMedia("(pointer: coarse)").matches ? "두 손가락으로 확대·축소" : "마우스 휠로 확대·축소")));
 
-  function setZoom(i) {
-    zoom = Math.max(0, Math.min(ZOOMS.length - 1, i));
-    // phones start wider than the screen (numbers stay readable, scroll sideways); PC fits the column
-    const base = Math.max(scroller.clientWidth || 0, 1100);
-    const keep = found; // keep the same spot in view while zooming
-    canvas.style.width = `${Math.round(base * ZOOMS[zoom])}px`;
-    zoomOut.disabled = zoom === 0;
-    zoomIn.disabled = zoom === ZOOMS.length - 1;
-    if (keep) centre(keep, "instant");
+  // phones start wider than the screen (numbers stay readable, pan sideways); PC fits the column
+  const baseWidth = () => Math.max(scroller.clientWidth || 0, 1100);
+  const minScale = () => Math.min(1, (scroller.clientWidth || 1100) / baseWidth()); // whole floor in the box
+
+  /** Set the scale; returns the new canvas width in px. */
+  function setScale(next) {
+    scale = Math.max(minScale(), Math.min(MAX_SCALE, next));
+    const w = Math.round(baseWidth() * scale);
+    canvas.style.width = `${w}px`;
+    zoomOut.disabled = scale <= minScale() + 1e-3;
+    zoomIn.disabled = scale >= MAX_SCALE - 1e-3;
+    return w;
   }
+
+  /** Zoom keeping the map point under (px, py) — box-relative px, default the box centre — where it is. */
+  function zoomAt(next, px = scroller.clientWidth / 2, py = scroller.clientHeight / 2) {
+    const w0 = canvas.offsetWidth || 1;
+    const u = (scroller.scrollLeft + px) / w0;
+    const v = (scroller.scrollTop + py) / w0; // the canvas keeps its aspect ratio, so one ratio serves both axes
+    const w1 = setScale(next);
+    scroller.scrollLeft = u * w1 - px;
+    scroller.scrollTop = v * w1 - py;
+  }
+
+  // PC: the mouse wheel zooms around the pointer (a trackpad pinch arrives as ctrl + wheel, handled the same)
+  scroller.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = scroller.getBoundingClientRect();
+    zoomAt(scale * wheelFactor(e, innerHeight), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  // Phones: two-finger pinch zooms around the fingers and pans with them; one finger still scrolls natively.
+  let pinch = null;
+  let pinchEnded = 0;
+  const fingers = (e) => {
+    const [a, b] = e.touches;
+    const r = scroller.getBoundingClientRect();
+    return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+      x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top };
+  };
+  scroller.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 2) return;
+    const f = fingers(e);
+    const w = canvas.offsetWidth || 1;
+    pinch = { d0: f.d, s0: scale, u: (scroller.scrollLeft + f.x) / w, v: (scroller.scrollTop + f.y) / w };
+  }, { passive: true });
+  scroller.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault(); // no native scroll / page zoom while pinching
+    const f = fingers(e);
+    const w = setScale(pinch.s0 * (f.d / pinch.d0));
+    scroller.scrollLeft = pinch.u * w - f.x; // the map point first touched stays between the fingers
+    scroller.scrollTop = pinch.v * w - f.y;
+  }, { passive: false });
+  const endPinch = (e) => { if (pinch && e.touches.length < 2) { pinch = null; pinchEnded = Date.now(); } };
+  scroller.addEventListener("touchend", endPinch);
+  scroller.addEventListener("touchcancel", endPinch);
+  scroller.addEventListener("gesturestart", (e) => e.preventDefault()); // iOS Safari: keep the page itself from zooming
+  // a finger lifted at the end of a pinch must not count as a tap on a stall
+  canvas.addEventListener("click", (e) => { if (Date.now() - pinchEnded < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   function centre(el, behavior = "smooth") {
     const left = el.offsetLeft + el.offsetWidth / 2 - scroller.clientWidth / 2;
@@ -116,7 +175,11 @@ export function renderAuctionMap(section) {
   const fit = () => {
     if (section.hidden || scroller.clientWidth === fittedFor) return;
     fittedFor = scroller.clientWidth;
-    setZoom(zoom);
+    // a fixed box height (the map's height at the starting size, capped by the screen): if the box grew with the
+    // map while zooming in, it could not scroll yet and the point under the wheel would slide down
+    scroller.style.height = `${Math.round(Math.min(baseWidth() * FLOOR.height / FLOOR.width, innerHeight * 0.7, 760))}px`;
+    if (!canvas.style.width) setScale(scale); // first time: just size it (opens at the top-left, west end)
+    else zoomAt(scale); // later: re-clamp to the new width, keeping the middle in view
   };
   requestAnimationFrame(fit); // after layout exists
   window.addEventListener("resize", fit);

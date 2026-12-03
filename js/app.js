@@ -26,6 +26,7 @@ import { deletePhotoFiles, fetchPhoto, fileSafe, photoName, photoSrc, saveBlob, 
 import { makeZip } from "./zip.js";
 import { SITE, fetchTwilight, twilightText } from "./twilight.js";
 import { renderAuctionMap } from "./auctionview.js";
+import { renderJournal } from "./journalview.js";
 import { fetchUsage, formatBytes, usageEl } from "./usage.js";
 import { ensureLogin, openAccount, showLogin } from "./account.js";
 
@@ -66,7 +67,7 @@ function setContactsOpen(open) {
 }
 let contactFilter = "all"; // all | none | <category id>
 let dragging = false;
-const viewFromHash = () => ({ "#trash": "trash", "#done": "done", "#map": "map" }[location.hash] ?? "board");
+const viewFromHash = () => ({ "#trash": "trash", "#done": "done", "#map": "map", "#journal": "journal" }[location.hash] ?? "board");
 let view = viewFromHash(); // board | done | trash (trash lives inside the 완료 screen) | map (경매장 배치도)
 
 /** Optional board key: open the board once with `#k=<key>` and it is remembered. */
@@ -212,6 +213,16 @@ function shownPeople() {
   if (me.admin) return active;
   const mine = active.filter((p) => p.name === me.name);
   return mine.length ? mine : active;
+}
+
+/**
+ * 검침일지 tab: the 최고 관리자 or an account it granted (me.journal), and only on a PC — a screen at least 900px
+ * wide with a mouse, not a phone/tablet browser. The server checks the same again (api/journal).
+ */
+function journalAllowed() {
+  const pc = matchMedia("(min-width: 900px) and (pointer: fine)").matches
+    && !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  return Boolean(me?.journal) && pc;
 }
 
 function ownerName(owner) {
@@ -2133,19 +2144,33 @@ function render() {
   nDone.textContent = done ? String(done) : "";
   setCount(nActive, "active", active);
   setCount(nDone, "done", done);
+  if (view === "journal" && !journalAllowed()) view = "board"; // no right / not a PC: back to the board
   const onDone = view === "done" || view === "trash";
   const onMap = view === "map";
-  document.getElementById("seg").dataset.sel = onMap ? "map" : onDone ? "done" : "board"; // slides the thumb
+  const onJournal = view === "journal";
+  const seg = document.getElementById("seg");
+  const segJournal = document.getElementById("segJournal");
+  segJournal.hidden = !journalAllowed();
+  seg.dataset.sel = onJournal ? "journal" : onMap ? "map" : onDone ? "done" : "board";
+  seg.style.setProperty("--n", segJournal.hidden ? "3" : "4"); // the thumb slides over 3 or 4 tabs
+  seg.style.setProperty("--i", String(onJournal ? 3 : onMap ? 2 : onDone ? 1 : 0));
   document.getElementById("segBoard").setAttribute("aria-pressed", String(view === "board"));
   document.getElementById("segDone").setAttribute("aria-pressed", String(onDone));
   document.getElementById("segMap").setAttribute("aria-pressed", String(onMap));
+  segJournal.setAttribute("aria-pressed", String(onJournal));
   document.getElementById("board").hidden = view !== "board";
   document.getElementById("done").hidden = !onDone;
   const mapView = document.getElementById("mapView");
   mapView.hidden = !onMap;
+  const journalView = document.getElementById("journalView");
+  journalView.hidden = !onJournal;
   if (onMap) {
     renderAuctionMap(mapView); // static: built once
     mapView.fit?.();
+    return;
+  }
+  if (onJournal) {
+    renderJournal(journalView, { onLogin: relogin });
     return;
   }
   if (view === "done") {
@@ -2703,6 +2728,9 @@ function setView(next, { push = true } = {}) {
 document.getElementById("segBoard").addEventListener("click", () => setView(view === "board" ? "done" : "board"));
 document.getElementById("segDone").addEventListener("click", () => setView(view === "done" || view === "trash" ? "board" : "done"));
 document.getElementById("segMap").addEventListener("click", () => setView("map"));
+document.getElementById("segJournal").addEventListener("click", () => setView("journal"));
+// a window resized below PC size (or back) shows / hides the 검침일지 tab
+matchMedia("(min-width: 900px) and (pointer: fine)").addEventListener("change", () => render());
 window.addEventListener("popstate", () => setView(viewFromHash(), { push: false }));
 
 // Local-only mode: another tab of this browser changed the board.

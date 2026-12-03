@@ -4,6 +4,21 @@
 메모 왼쪽의 그립(⠿ 모양 핸들)을 잡아 이름 칸이나 공통 업무로 끌어다 붙입니다. 폰에서는 메모의 「이동」 버튼으로도 옮깁니다.
 디자인은 iOS 규칙을 따릅니다 — 시스템 서체, 뉴트럴 레인, 담당자 색은 아바타와 카드 옆 얇은 바에만, 상단바·토스트에만 유리 재질, 라이트·다크 자동.
 
+## 검침일지 (PC 전용 · 최고 관리자와 허락받은 계정만)
+
+전기실 PC의 검침일지 프로그램(`YMO1215/sh_elec`)이 인터넷에 연결되면 직전 3개월 + 이번 달 일지를 자동으로 올리고, 보드의 **「검침일지」 탭**(`#journal`)에서 읽기 전용으로 봄. 규칙·형식은 sh_elec `docs/ELEC_BOARD_JOURNAL_GUIDE.md`(고정).
+
+- **누가**: 최고 관리자는 항상, 다른 계정은 최고 관리자가 계정 관리의 「검침일지」 스위치로 허락한 경우만. **PC에서만**: 탭은 폭 900px 이상 + 마우스가 있는 화면에서만 보이고, 서버(`api/journal`)도 권한과 폰·태블릿 브라우저(Sec-CH-UA-Mobile / User-Agent)를 다시 확인해 403. ※ 폰의 "데스크톱 사이트 보기"처럼 PC로 위장하면 기기 구분은 완벽하지 않음(권한 확인은 항상 됨)
+- **화면**: 마지막 업로드 시각·기간(26시간 넘게 안 올라오면 주황 경고), 월 이동, 달력(일 합계·상태 점 수정/저장/계산·⚠ 기록 누락), 날짜를 누르면 계통×시간대 일일 사용량/월 누계·소계·전체 합계, 수정된 칸 주황, 점검 6항목, 「인쇄」(PC가 PDF 만들 때와 같은 HTML)·「새 창에서 보기」, 월 누계와 「한 달 인쇄」. 10분마다·탭을 다시 열 때 새로 확인(같은 자료면 다시 그리지 않음). 수정은 PC 프로그램에서만
+- **받는 곳** `POST /api/journal-sync` — 로그인 없음, HMAC 서명(`JOURNAL_SYNC_KEY`) + 5분 시각 창 + 재전송 차단. 조각(최대 8 × 3MB) → Blob → commit 때 합치고 zip·manifest·파일 해시 검증 → `journal:current`(Redis). 이전 패키지·조각은 지움. **읽는 곳** `GET /api/journal`(JSON) · `?print=YYYY-MM-DD|YYYY-MM`(인쇄 HTML, 스크립트 차단 CSP). Blob 주소는 브라우저에 내보내지 않음
+- 코드: `lib/journal-sync.js`(규칙), `lib/guard.js` `journalGate`(누가), `api/journal-sync.js`, `api/journal.js`, `js/journalview.js`. 테스트 `tests/journal-sync.test.js`(PC와 같은 고정 서명 벡터 포함, 가짜 자료만 — 이 저장소는 공개라 실제 일지·키·zip 은 넣지 않음)
+
+**연결 순서 (사람이 할 일)**
+1. PC의 `C:\검침일지_자동생성\설정\원격.json` 에서 `sync.key` 값을 복사 → Vercel 프로젝트 → Settings → Environment Variables → 이름 `JOURNAL_SYNC_KEY`(Production)로 저장 → **Redeploy**
+2. 같은 파일의 `sync.url` 에 `https://elec-board.vercel.app/api/journal-sync` 입력 후 저장
+3. PC에서 `도구\elec-board_연결확인.bat` → 「연결 확인 성공」 → `도구\elec-board_지금올리기.bat`
+4. 보드(PC)에서 「검침일지」 탭 확인. PC 메시지별 원인은 sh_elec 지침서 9장
+
 ## 로그인
 
 - 처음 열면 로그인 화면. 첫 계정은 **`admin` / `1234`(최고 관리자)** — 로그인 후 왼쪽 위 아이콘(빨간 테두리 = 기본 비밀번호 사용 중)을 눌러 **꼭 비밀번호를 바꿀 것**. 바꾸기 전에는 주소만 알면 누구나 들어올 수 있음.

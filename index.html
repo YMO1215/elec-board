@@ -24,6 +24,7 @@
           <button type="button" id="segBoard" aria-pressed="true">진행 중<span class="n" id="nActive"></span></button>
           <button type="button" id="segDone" aria-pressed="false">완료<span class="n" id="nDone"></span></button>
           <button type="button" id="segMap" aria-pressed="false">경매장</button>
+          <button type="button" id="segJournal" aria-pressed="false" hidden>검침일지</button>
         </div>
       </div>
     </div>
@@ -63,6 +64,7 @@
 
     <section class="done-view" id="done" aria-labelledby="done-title" hidden></section>
     <section class="map-view" id="mapView" aria-labelledby="map-title" hidden></section>
+    <section class="journal-view" id="journalView" aria-label="검침일지" hidden></section>
     <footer class="usage" id="usage" aria-label="무료 저장공간" hidden></footer>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite" popover="manual"></div>

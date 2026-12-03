@@ -137,6 +137,7 @@ export function openAccount(me, {
     box.append(h("ul", { class: "acct-list" }, users.map((u) => h("li", { class: "acct-row" },
       h("div", { class: "acct-who" }, h("b", {}, u.name), h("span", {}, u.username), u.admin ? h("i", { class: "acct-badge" }, "최고 관리자") : null),
       lanePicker(u),
+      journalSwitch(u),
       h("div", { class: "acct-actions" },
         h("button", { class: "text-btn", type: "button", onClick: () => changeId(u) }, "아이디 바꾸기"),
         h("button", { class: "text-btn", type: "button", onClick: () => rename(u) }, "이름 바꾸기"),
@@ -165,6 +166,19 @@ export function openAccount(me, {
       Array.isArray(u.lanes)
         ? h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: () => set(null) }, "기본으로")
         : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 모든 칸" : byName.length ? "기본: 이름이 같은 칸" : "기본: 모든 칸"));
+  }
+
+  /** 검침일지 tab (PC only): always for a 최고 관리자, otherwise only when granted here. */
+  function journalSwitch(u) {
+    if (u.admin) return h("div", { class: "acct-lanes" }, h("span", { class: "acct-lanes-label" }, "검침일지"), h("span", { class: "acct-lanes-default" }, "최고 관리자는 항상 볼 수 있음 (PC에서)"));
+    const on = Boolean(u.journalGranted);
+    return h("div", { class: "acct-lanes" },
+      h("span", { class: "acct-lanes-label" }, "검침일지"),
+      h("button", {
+        class: "acct-lane acct-journal", type: "button", role: "switch", "aria-checked": String(on), "aria-pressed": String(on),
+        onClick: () => update(u, { journal: !on }, on ? `${u.name}의 검침일지 권한을 거뒀어요` : `${u.name}에게 검침일지를 열었어요 — PC에서 앱을 다시 열면 탭이 보여요`),
+      }, on ? "볼 수 있음" : "볼 수 없음"),
+      h("span", { class: "acct-lanes-default" }, "PC에서만"));
   }
 
   function changeId(u) {

@@ -6,8 +6,8 @@ import { initThemeToggle } from "./theme.js";
 import { openCalendar } from "./calendar.js";
 import { EASE, animateClose, reduced, replay, toggleHeight, wireDialog } from "./motion.js";
 import {
-  AUCTION, COMMON, MAX_PHOTOS, MAX_TEXT, REGULAR, STORAGE_KEY, addCategory, addContact, addPhoto, addTask, formatPhone, removeCategory, removeContact, renameCategory, updateContact, load, moveTask, newId, owners, parse, removeTask, renamePerson, setAssignee, movePerson,
-  activeOf, addComment, doneOf, emptyTrash, purgeTrash, removeComment, restoreFromTrash, restoreTask, save, setNote,
+  AUCTION, COMMON, MAX_PHOTOS, MAX_TEXT, REGULAR, STORAGE_KEY, addCategory, addContact, addPhoto, addTask, formatPhone, removeCategory, removeContact, renameCategory, updateContact, load, moveTask, newId, owners, parse, removeTask, renamePerson, setAssignee,
+  activeOf, activePeople, applyMigration, moveLane, removePerson, restorePerson, addComment, doneOf, emptyTrash, purgeTrash, removeComment, restoreFromTrash, restoreTask, save, setNote,
   DONE_FOLDER_DAYS, PHOTO_MONTHS, doneFolderCutoff, doneFolderDaysLeft, dropPhotos, expiredPhotos, photoCutoff, photoUrlsOf,
   TRASH_DAYS, removePhoto, trashCutoff, trashDaysLeft, trashOf, trashTask, updateTask,
   MAX_DOCS, MAX_DOC_FOLDERS, addDoc, addDocFolder, childDocs, moveDocs, removeDocFolder, removeDocs, renameDoc, renameDocFolder, replaceDocFile,
@@ -167,7 +167,10 @@ document.getElementById("acctBtn").addEventListener("click", () => {
   if (!me) return;
   openAccount(me, {
     toast,
-    onChange: (user) => { me = user; paintAccountButton(); },
+    people: () => state.people, // 칸 관리 + 보이는 칸
+    removePerson: (id) => commit((s) => removePerson(s, id, new Date().toISOString())),
+    restorePerson: (id) => commit((s) => restorePerson(s, id)),
+    onChange: (user) => { me = user; paintAccountButton(); render(); },
     onLogout: () => {
       // this browser's copy of the board goes with the session
       try { storage.removeItem(STORAGE_KEY); } catch { /* private mode */ }
@@ -195,6 +198,20 @@ const PICKS_ASSIGNEES = new Set([REGULAR, AUCTION]); // these cards name the peo
 
 function sharedTargets() {
   return SHARED_IDS.map((id) => ({ id, cls: SHARED[id].cls, name: SHARED[id].name }));
+}
+
+/**
+ * The person lanes this account sees on the board. Set per account by the 최고 관리자 (계정 관리 → 보이는 칸);
+ * unset: the 최고 관리자 sees every lane, anyone else the lane with their own name (all lanes if none matches).
+ * Only the lanes are per account — 공통·정기·경매장, 연락처, 완료, 경매장 tab, PDF and 사진첩 are shared by everyone.
+ */
+function shownPeople() {
+  const active = activePeople(state);
+  if (!me) return active; // no logins (device-only mode)
+  if (Array.isArray(me.lanes)) return active.filter((p) => me.lanes.includes(p.id));
+  if (me.admin) return active;
+  const mine = active.filter((p) => p.name === me.name);
+  return mine.length ? mine : active;
 }
 
 function ownerName(owner) {
@@ -549,7 +566,7 @@ function folderEl(task) {
 
 /** One card per person / 공통 / 경매장 in their own colour, holding that owner's folders. (정기 업무 has no folders.) */
 function ownerCards(tasks) {
-  const groups = [...state.people.map((p) => ({ cls: p.id, name: p.name, id: p.id })),
+  const groups = [...activePeople(state).map((p) => ({ cls: p.id, name: p.name, id: p.id })),
     ...[COMMON, AUCTION].map((id) => ({ cls: SHARED[id].cls, name: SHARED[id].name, id }))];
   return groups
     .map((g) => ({ g, rows: tasks.filter((t) => t.owner === g.id) }))
@@ -1677,8 +1694,9 @@ function laneHandle(person) {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
     if (!step) return;
     e.preventDefault();
-    const at = state.people.findIndex((p) => p.id === person.id);
-    commit((s) => movePerson(s, person.id, at + step));
+    const shown = shownPeople().map((p) => p.id);
+    const at = shown.indexOf(person.id);
+    commit((s) => moveLane(s, person.id, at + step, shown));
     document.querySelector(`.lane.${person.id} .lane-handle`)?.focus();
   });
   return el;
@@ -1686,7 +1704,7 @@ function laneHandle(person) {
 
 /** Tap-to-move path for touch screens (dragging stays available): a sheet with the four people + common. */
 function openMoveSheet(task) {
-  const targets = [...state.people.map((p) => ({ id: p.id, cls: p.id, name: p.name })), ...sharedTargets()];
+  const targets = [...activePeople(state).map((p) => ({ id: p.id, cls: p.id, name: p.name })), ...sharedTargets()]; // every lane, also ones this account does not see: a card can be handed over
   const dialog = h("dialog", { class: "sheet", "aria-label": "다른 담당자로 이동" });
   const close = () => animateClose(dialog);
   dialog.append(h("div", { class: "sheet-inner" },
@@ -1762,11 +1780,11 @@ function personLines(task) {
   const panelId = `lines-${task.id}`;
   const noteOf = (personId) => state.tasks.find((t) => t.id === task.id)?.notes?.[personId] ?? "";
   const dots = h("span", { class: "mini-dots", "aria-hidden": "true" });
-  const paintDots = () => dots.replaceChildren(...state.people.filter((p) => noteOf(p.id)).map((p) => h("i", { class: p.id })));
+  const paintDots = () => dots.replaceChildren(...activePeople(state).filter((p) => noteOf(p.id)).map((p) => h("i", { class: p.id })));
   paintDots();
 
   const panel = h("div", { class: "note-lines", id: panelId, role: "group", "aria-label": "담당자별 입력" },
-    state.people.map((p) => {
+    activePeople(state).map((p) => {
       const input = h("input", {
         class: "note-line-input", type: "text", maxlength: String(MAX_TEXT), autocomplete: "off", enterkeyhint: "done",
         value: noteOf(p.id), placeholder: p.name, "aria-label": `${p.name} 입력`,
@@ -1819,11 +1837,11 @@ function assigneePicker(task) {
   const panelId = `lines-${task.id}`;
   const chosen = () => state.tasks.find((t) => t.id === task.id)?.assignees ?? [];
   const dots = h("span", { class: "mini-dots assignees", "aria-hidden": "true" });
-  const paintDots = () => dots.replaceChildren(...state.people.filter((p) => chosen().includes(p.id)).map((p) => avatar(p.id, p.name, true)));
+  const paintDots = () => dots.replaceChildren(...activePeople(state).filter((p) => chosen().includes(p.id)).map((p) => avatar(p.id, p.name, true)));
   paintDots();
 
   const panel = h("div", { class: "note-lines assign-list", id: panelId, role: "group", "aria-label": "담당자 지정" },
-    state.people.map((p) => {
+    activePeople(state).map((p) => {
       const row = h("button", { class: `assign-row ${p.id}`, type: "button", "aria-pressed": String(chosen().includes(p.id)) },
         avatar(p.id, p.name, true), h("span", { class: "row-name" }, p.name), h("span", { class: "assign-check" }, icon("check", 16)));
       row.addEventListener("click", () => {
@@ -2066,7 +2084,7 @@ window.addEventListener("resize", () => { if (view === "done") fitDoneLists(); }
 function renderDone() {
   const doneTasks = doneOf(state);
   const section = document.getElementById("done");
-  const cards = [...state.people.map((p) => ({ id: p.id, cls: p.id, name: p.name })), ...sharedTargets()]
+  const cards = [...activePeople(state).map((p) => ({ id: p.id, cls: p.id, name: p.name })), ...sharedTargets()] // 완료 is shared: every lane
     .map((o) => {
       // Most recently completed first; tasks finished before dates were recorded go last.
       const rows = doneTasks.filter((t) => t.owner === o.id)
@@ -2139,7 +2157,9 @@ function render() {
     return;
   }
   const lanes = document.getElementById("lanes");
-  lanes.replaceChildren(...state.people.map((p) => {
+  const shown = shownPeople();
+  lanes.dataset.count = String(shown.length); // 1 lane -> full width, cards laid out across (css)
+  lanes.replaceChildren(...shown.map((p) => {
     const n = activeOf(state, p.id).length;
     const count = h("span", { class: "count", "aria-label": `${n}건` }, String(n));
     setCount(count, p.id, n);
@@ -2436,7 +2456,8 @@ function announce(text) {
 
 function zoneIndex(zone, x, y, skip) {
   const notes = [...zone.querySelectorAll(":scope > .note")].filter((n) => n !== skip && !n.hidden);
-  const wrap = zone.dataset.layout === "wrap";
+  // a wide lane lays its cards out in a grid: then the drop spot is found row by row, like the shared strip
+  const wrap = zone.dataset.layout === "wrap" || getComputedStyle(zone).gridTemplateColumns.split(" ").length > 1;
   for (let i = 0; i < notes.length; i += 1) {
     const r = notes[i].getBoundingClientRect();
     if (wrap ? (y < r.top || (y <= r.bottom && x < r.left + r.width / 2)) : y < r.top + r.height / 2) return i;
@@ -2611,7 +2632,8 @@ function beginLaneDrag(e, id) {
   const finish = (cancelled) => {
     cleanup();
     if (!ghost) return;
-    let index = state.people.findIndex((p) => p.id === id);
+    const shown = shownPeople().map((p) => p.id);
+    let index = shown.indexOf(id);
     if (!cancelled) {
       index = [...container.querySelectorAll(":scope > .lane, :scope > .placeholder")]
         .filter((n) => n !== lane && !n.hidden).indexOf(placeholder);
@@ -2624,8 +2646,8 @@ function beginLaneDrag(e, id) {
       lane.hidden = false;
       dragging = false;
       document.body.classList.remove("is-dragging");
-      if (!cancelled && JSON.stringify(movePerson(state, id, index).people) !== JSON.stringify(state.people)) {
-        commit((s) => movePerson(s, id, index)); // saved (and shared) right away
+      if (!cancelled && moveLane(state, id, index, shown) !== state) {
+        commit((s) => moveLane(s, id, index, shown)); // saved (and shared) right away; lanes not on screen keep their places
         navigator.vibrate?.(12);
         return;
       }
@@ -2659,7 +2681,7 @@ function stamp() {
     h("span", { class: "wd-long" }, `${wd}요일`), h("span", { class: "wd-short" }, `(${wd})`));
 }
 
-document.getElementById("stamp").addEventListener("click", () => openCalendar({ people: state.people, today: todayIso() }));
+document.getElementById("stamp").addEventListener("click", () => openCalendar({ people: activePeople(state), today: todayIso() }));
 document.getElementById("albumBtn").prepend(icon("album", 18));
 document.getElementById("albumBtn").addEventListener("click", () => openAlbum());
 initThemeToggle(document.getElementById("themeBtn"));
@@ -2692,6 +2714,26 @@ window.addEventListener("storage", (e) => {
 
 const PURGE_MS = 60 * 60 * 1000; // re-check the trash for expired tasks every hour
 
+// One-time board changes, recorded in the shared board (state.migrations) so each runs once for the whole team —
+// the first signed-in visitor after the deploy applies it.
+const MIGRATIONS = [
+  // 2026-12-04: only 이강현 and 박영모 keep a lane; 소승원's and 김종문's cards go to the trash (restorable 30 days,
+  // into 공통 업무). Matched by name, so a lane renamed meanwhile is left alone.
+  ["2026-12-04-two-lanes", (s, at) => ["소승원", "김종문"].reduce((acc, name) => {
+    const p = acc.people.find((x) => x.name === name && !x.removed);
+    return p ? removePerson(acc, p.id, at) : acc;
+  }, s)],
+];
+
+function runMigrations() {
+  if (!me) return;
+  for (const [id, change] of MIGRATIONS) {
+    if ((state.migrations ?? []).includes(id)) continue;
+    const at = new Date().toISOString(); // fixed outside the op so a retried op is identical
+    commit((s) => applyMigration(s, id, (x) => change(x, at)));
+  }
+}
+
 async function connect() {
   showStatus({ mode: "connecting", pending: 0 });
   const shared = await sync.start(local);
@@ -2700,6 +2742,7 @@ async function connect() {
   refreshUsage();
   setInterval(() => { if (!busy()) { purgeExpiredTrash(); sweepPhotos(); } }, PURGE_MS);
   if (!shared) return;
+  runMigrations();
   setInterval(() => { if (!document.hidden && !busy()) sync.poll(); }, POLL_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) sync.poll(); });
   window.addEventListener("online", () => { sync.flush(); sync.poll(); });

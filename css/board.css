@@ -335,6 +335,16 @@ button.app-name.has-warn .app-mark { box-shadow: 0 0 0 2px var(--secondary-backg
 /* ---------------------------------------------------------------- lanes: one neutral surface for all */
 
 .lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
+/* each account sees only its own lane(s): the lanes share the width, and a wide lane lays its cards out across */
+.lanes[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.lanes[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lanes[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lanes[data-count="0"] { display: none; }
+@container (min-width: 540px) { /* 1 lane on a PC: 3-4 cards a row; 2 lanes: 2 a row each */
+  .lane .drop { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); align-content: start; align-items: start; }
+  .lane .drop > .twilight, .lane .drop > .hint { grid-column: 1 / -1; }
+  .lane .drop > .twilight { justify-self: start; min-width: min(100%, 360px); }
+}
 .lane {
   container-type: inline-size; /* lets the header tighten when the lane itself is narrow */
   min-width: 0;
@@ -1504,6 +1514,14 @@ dialog.cal.account { width: min(520px, calc(100vw - 20px)); }
 .acct-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .acct-form-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .acct-logout { justify-self: start; color: var(--destructive); }
+.acct-lanes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.acct-lanes-label { font-size: 12px; font-weight: 700; color: var(--secondary-label); }
+.acct-lane { min-height: 30px; padding: 0 10px; border: 1px solid var(--separator); border-radius: 15px; background: var(--secondary-background); color: var(--secondary-label); font-size: 13px; font-weight: 600; }
+.acct-lane[aria-pressed="true"] { border-color: transparent; background: color-mix(in srgb, var(--c) 72%, #000); color: #fff; }
+.acct-lanes-default { font-size: 12px; color: var(--tertiary-label); }
+.acct-lanes-reset { min-height: 30px; font-size: 12px; }
+.acct-lane-row .acct-who { align-items: center; }
+.acct-lane-row.is-removed b { color: var(--tertiary-label); text-decoration: line-through; }
 
 /* ---------------------------------------------------------------- 경매장 tab: 배치도 + 중도매인 번호 검색 */
 
@@ -1686,7 +1704,7 @@ dialog.cal.account { width: min(520px, calc(100vw - 20px)); }
 /* ---------------------------------------------------------------- responsive */
 
 @media (max-width: 960px) {
-  .lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lanes, .lanes[data-count="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lane { min-height: 240px; }
   .shared { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shared .auction { grid-column: 1 / -1; }
@@ -1695,7 +1713,7 @@ dialog.cal.account { width: min(520px, calc(100vw - 20px)); }
 }
 @media (max-width: 620px) {
   /* phones: one column, lanes read top to bottom and can be folded */
-  .lanes { grid-template-columns: minmax(0, 1fr); }
+  .lanes, .lanes[data-count] { grid-template-columns: minmax(0, 1fr); }
   .lane { min-height: 0; }
   .collapse { display: grid; }
   .lane.is-collapsed .drop { display: none; }

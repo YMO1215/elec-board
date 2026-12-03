@@ -31,7 +31,7 @@ test("login sets an HttpOnly Secure session cookie; me works with it and refresh
   const store = memoryStore();
   const out = await login(store, "ADMIN ", "1234"); // case / spaces forgiven in the id
   assert.equal(out.status, 200);
-  assert.deepEqual(out.json.user, { id: out.json.user.id, username: "admin", name: "최고 관리자", admin: true, defaultPw: true });
+  assert.deepEqual(out.json.user, { id: out.json.user.id, username: "admin", name: "최고 관리자", admin: true, defaultPw: true, lanes: null });
   assert.match(out.setCookie, /HttpOnly/);
   assert.match(out.setCookie, /Secure/);
   assert.match(out.setCookie, /SameSite=Lax/);
@@ -90,6 +90,29 @@ test("최고 관리자 manages accounts; members cannot; the last admin is prote
   assert.equal((await call(store, "delete", { cookie: admin, body: { id: adminId } })).json.error, "self");
   assert.equal((await call(store, "delete", { cookie: admin, body: { id: kimId } })).status, 200);
   assert.equal((await login(store, "kim", "reset1")).status, 401);
+});
+
+test("per-account lanes: admin sets them, they come back in me; the seeded admin is renamed 박영모 once", async () => {
+  const store = memoryStore();
+  // an account document from before the rename (as on the live board)
+  const old = (await import("../lib/auth.js")).seedAuth();
+  await store.set(KEY_AUTH, JSON.stringify(old));
+  const admin = cookieOf(await login(store, "admin", "1234"));
+  const me = await call(store, "me", { method: "GET", cookie: admin });
+  assert.equal(me.json.user.name, "박영모");
+  assert.equal(me.json.user.lanes, null);
+  await call(store, "add", { cookie: admin, body: { username: "leegh", name: "이강현", password: "lee1" } });
+  const lee = (await call(store, "users", { method: "GET", cookie: admin })).json.users.find((u) => u.username === "leegh");
+  assert.equal((await call(store, "update", { cookie: admin, body: { id: lee.id, lanes: ["p9"] } })).status, 400);
+  assert.equal((await call(store, "update", { cookie: admin, body: { id: lee.id, lanes: ["p4"] } })).status, 200);
+  const leeCookie = cookieOf(await login(store, "leegh", "lee1"));
+  assert.deepEqual((await call(store, "me", { method: "GET", cookie: leeCookie })).json.user.lanes, ["p4"]);
+  assert.equal((await call(store, "update", { cookie: admin, body: { id: lee.id, lanes: null } })).status, 200);
+  assert.equal((await call(store, "me", { method: "GET", cookie: leeCookie })).json.user.lanes, null);
+  // renamed by hand afterwards: the migration does not run again
+  const adminId = me.json.user.id;
+  await call(store, "update", { cookie: admin, body: { id: adminId, name: "최고 관리자" } });
+  assert.equal((await call(store, "me", { method: "GET", cookie: admin })).json.user.name, "최고 관리자");
 });
 
 test("checkSession: deep re-checks the account, shallow only the signature (no store read once warm)", async () => {

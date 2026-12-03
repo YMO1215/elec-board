@@ -77,7 +77,10 @@ export async function logout() {
 /**
  * me: the signed-in account. onChange(me) after the password / name changed; onLogout() after logging out.
  */
-export function openAccount(me, { onChange = () => {}, onLogout = () => {}, toast = () => {} } = {}) {
+export function openAccount(me, {
+  onChange = () => {}, onLogout = () => {}, toast = () => {},
+  people = () => [], removePerson = () => {}, restorePerson = () => {},
+} = {}) {
   const dialog = h("dialog", { class: "cal account", "aria-label": "내 계정" });
   wireDialog(dialog);
   dialog.addEventListener("close", () => dialog.remove());
@@ -97,7 +100,7 @@ export function openAccount(me, { onChange = () => {}, onLogout = () => {}, toas
         h("div", {}, h("p", { class: "acct-name" }, me.name), h("p", { class: "acct-id" }, `${me.username}${me.admin ? " · 최고 관리자" : ""}`))),
       me.defaultPw ? h("p", { class: "acct-warn", role: "note" }, "기본 비밀번호(1234)를 쓰고 있어요. 아래에서 바꿔 주세요 — 주소만 알면 누구나 들어올 수 있습니다.") : null,
       passwordForm(),
-      me.admin ? adminSection() : null,
+      ...(me.admin ? [adminSection()].flat() : []), // 계정 관리 (+ 칸 관리 once loaded)
       h("button", { class: "text-btn acct-logout", type: "button", onClick: async () => { await logout(); animateClose(dialog); onLogout(); } }, "로그아웃"));
   }
 
@@ -131,12 +134,59 @@ export function openAccount(me, { onChange = () => {}, onLogout = () => {}, toas
     }
     box.append(h("ul", { class: "acct-list" }, users.map((u) => h("li", { class: "acct-row" },
       h("div", { class: "acct-who" }, h("b", {}, u.name), h("span", {}, u.username), u.admin ? h("i", { class: "acct-badge" }, "최고 관리자") : null),
+      lanePicker(u),
       h("div", { class: "acct-actions" },
+        h("button", { class: "text-btn", type: "button", onClick: () => rename(u) }, "이름 바꾸기"),
         h("button", { class: "text-btn", type: "button", onClick: () => resetPassword(u) }, "비밀번호 초기화"),
         u.id !== me.id ? h("button", { class: "text-btn", type: "button", onClick: () => update(u, { admin: !u.admin }, u.admin ? "일반 계정으로 바꿨어요" : "최고 관리자로 지정했어요") }, u.admin ? "관리자 해제" : "관리자 지정") : null,
         u.id !== me.id ? h("button", { class: "text-btn is-danger", type: "button", onClick: (e) => remove(u, e.currentTarget) }, "삭제") : null)))));
     box.append(adding ? addForm() : h("button", { class: "text-btn acct-add", type: "button", onClick: () => { adding = true; paint(); } }, icon("plus", 16), "계정 추가"));
-    return box;
+    return [box, laneSection()];
+  }
+
+  /** Which person lanes this account sees. Unset = default: 최고 관리자 all, others the lane with their name. */
+  function lanePicker(u) {
+    const active = people().filter((p) => !p.removed);
+    const byName = active.filter((p) => p.name === u.name).map((p) => p.id);
+    const effective = Array.isArray(u.lanes) ? u.lanes : u.admin ? active.map((p) => p.id) : byName.length ? byName : active.map((p) => p.id);
+    const set = (lanes) => update(u, { lanes }, "보이는 칸을 바꿨어요" + (u.id === me.id ? "" : " — 그 사람이 앱을 다시 열면 적용돼요"));
+    return h("div", { class: "acct-lanes", role: "group", "aria-label": `${u.name}에게 보이는 칸` },
+      h("span", { class: "acct-lanes-label" }, "보이는 칸"),
+      active.map((p) => {
+        const on = effective.includes(p.id);
+        return h("button", {
+          class: `acct-lane ${p.id}`, type: "button", "aria-pressed": String(on),
+          onClick: () => set(on ? effective.filter((x) => x !== p.id) : active.map((x) => x.id).filter((x) => x === p.id || effective.includes(x))),
+        }, p.name);
+      }),
+      Array.isArray(u.lanes)
+        ? h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: () => set(null) }, "기본으로")
+        : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 모든 칸" : byName.length ? "기본: 이름이 같은 칸" : "기본: 모든 칸"));
+  }
+
+  function rename(u) {
+    const name = window.prompt(`${u.username}의 이름`, u.name);
+    if (name === null || !name.trim() || name.trim() === u.name) return;
+    update(u, { name: name.trim() }, "이름을 바꿨어요");
+  }
+
+  /** 칸 관리: remove a lane (its cards go to the trash) or bring a removed one back. */
+  function laneSection() {
+    const all = people();
+    const activeCount = all.filter((p) => !p.removed).length;
+    return h("section", { class: "acct-block" },
+      h("h3", {}, "칸 관리", h("span", {}, "삭제하면 그 칸의 업무는 휴지통으로(30일 안에 복구)")),
+      h("ul", { class: "acct-list" }, all.map((p) => h("li", { class: `acct-row acct-lane-row${p.removed ? " is-removed" : ""}` },
+        h("div", { class: "acct-who" }, h("span", { class: `avatar ${p.id} sm`, "aria-hidden": "true" }, p.name.slice(0, 1)), h("b", {}, p.name), p.removed ? h("span", {}, "삭제됨") : null),
+        h("div", { class: "acct-actions" }, p.removed
+          ? h("button", { class: "text-btn", type: "button", onClick: () => { restorePerson(p.id); toast(`${p.name} 칸을 되살렸어요 (업무는 휴지통에서 복구)`); paint(); } }, "복구")
+          : activeCount > 1
+            ? h("button", { class: "text-btn is-danger", type: "button", onClick: (e) => {
+              const btn = e.currentTarget;
+              if (btn.dataset.confirm !== "1") { btn.dataset.confirm = "1"; btn.textContent = "한 번 더 누르면 칸 삭제"; setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "칸 삭제"; } }, 3000); return; }
+              removePerson(p.id); toast(`${p.name} 칸을 지웠어요 — 업무는 휴지통에 있어요`); paint();
+            } }, "칸 삭제")
+            : null)))));
   }
 
   function addForm() {
@@ -167,6 +217,7 @@ export function openAccount(me, { onChange = () => {}, onLogout = () => {}, toas
     const r = await api("update", { body: { id: u.id, ...change } });
     if (r.status !== 200) { toast(r.json.message || "바꾸지 못했어요."); return; }
     users = r.json.users;
+    if (r.json.user?.id === me.id) { me = r.json.user; onChange(me); } // own lanes / name: the board follows at once
     toast(done);
     paint();
   }

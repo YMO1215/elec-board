@@ -15,11 +15,17 @@ const DEFAULT_PEOPLE = [
 ];
 
 export function initialState() {
-  return { version: 1, people: DEFAULT_PEOPLE.map((p) => ({ ...p })), tasks: [], contacts: [], categories: [], docs: [], docFolders: [] };
+  return { version: 1, people: DEFAULT_PEOPLE.map((p) => ({ ...p })), tasks: [], contacts: [], categories: [], docs: [], docFolders: [], migrations: [] };
+}
+
+/** People whose lane still exists. A removed person keeps their record (removed: true) so the trash still knows
+ *  whose cards it holds; nothing new can be put in their lane. */
+export function activePeople(state) {
+  return state.people.filter((p) => !p.removed);
 }
 
 export function owners(state) {
-  return [...state.people.map((p) => p.id), COMMON, REGULAR, AUCTION];
+  return [...activePeople(state).map((p) => p.id), COMMON, REGULAR, AUCTION];
 }
 
 export function tasksOf(state, owner) {
@@ -114,8 +120,38 @@ export function trashTask(state, id, at) {
 }
 
 export function restoreFromTrash(state, id) {
-  if (!state.tasks.some((t) => t.id === id && t.deletedAt)) return state;
-  return updateTask(state, id, { deletedAt: null });
+  const task = state.tasks.find((t) => t.id === id && t.deletedAt);
+  if (!task) return state;
+  // a card whose lane was removed comes back to 공통 업무 (its own lane is gone)
+  const gone = state.people.some((p) => p.id === task.owner && p.removed);
+  return updateTask(state, id, gone ? { deletedAt: null, owner: COMMON } : { deletedAt: null });
+}
+
+/**
+ * Remove a person's lane: every card of theirs (in progress and done) goes to the trash at `at` (restorable for
+ * TRASH_DAYS days, into 공통 업무), and the lane disappears. The last lane cannot be removed.
+ */
+export function removePerson(state, id, at) {
+  const person = state.people.find((p) => p.id === id);
+  if (!person || person.removed || activePeople(state).length <= 1) return state;
+  return {
+    ...state,
+    people: state.people.map((p) => (p.id === id ? { ...p, removed: true } : p)),
+    tasks: state.tasks.map((t) => (t.owner === id && !t.deletedAt ? { ...t, deletedAt: at } : t)),
+  };
+}
+
+/** Bring a removed lane back (empty: its cards stay in the trash until restored one by one). */
+export function restorePerson(state, id) {
+  if (!state.people.some((p) => p.id === id && p.removed)) return state;
+  return { ...state, people: state.people.map((p) => (p.id === id ? { id: p.id, name: p.name } : p)) };
+}
+
+/** One-time data changes, recorded by id in the board itself so they run once for the whole team. */
+export function applyMigration(state, id, change) {
+  if ((state.migrations ?? []).includes(id)) return state;
+  const next = change(state);
+  return { ...next, migrations: [...(state.migrations ?? []), id] };
 }
 
 /** Permanently remove everything in the trash. */
@@ -434,6 +470,24 @@ export function renamePerson(state, id, name) {
   return { ...state, people: state.people.map((p) => (p.id === id ? { ...p, name: clean } : p)) };
 }
 
+/**
+ * Drag a lane among the lanes on screen (`shown`: ids in screen order; an account may see only some of them).
+ * index counts among the other shown lanes; lanes not on screen keep their places.
+ */
+export function moveLane(state, id, index, shown) {
+  const others = shown.filter((x) => x !== id && state.people.some((p) => p.id === x));
+  if (!state.people.some((p) => p.id === id) || !Number.isInteger(index)) return state;
+  const rest = state.people.filter((p) => p.id !== id);
+  const at = Math.max(0, Math.min(index, others.length));
+  const pos = at < others.length
+    ? rest.findIndex((p) => p.id === others[at]) // just before that shown lane
+    : rest.findIndex((p) => p.id === others[others.length - 1]) + 1; // just after the last shown lane (0 if none)
+  rest.splice(Math.max(0, pos), 0, state.people.find((p) => p.id === id));
+  // nothing changes on screen -> nothing changes at all (hidden lanes are not shuffled around)
+  const onScreen = (list) => list.map((p) => p.id).filter((x) => x === id || others.includes(x)).join();
+  return onScreen(rest) === onScreen(state.people) ? state : { ...state, people: rest };
+}
+
 /** Drag a person's lane to a new slot (index counts among the other three). Tasks keep their owner id, so nothing else moves. */
 export function movePerson(state, id, index) {
   const from = state.people.findIndex((p) => p.id === id);
@@ -540,8 +594,12 @@ export function parse(raw) {
     const reordered = DEFAULT_PEOPLE.every((d) => kept.has(d.id));
     const people = data.people.map((p, i) => {
       const base = reordered ? DEFAULT_PEOPLE.find((d) => d.id === p.id) : DEFAULT_PEOPLE[i];
-      return { id: base.id, name: cleanText(p?.name).slice(0, 20) || base.name };
+      const out = { id: base.id, name: cleanText(p?.name).slice(0, 20) || base.name };
+      if (p?.removed === true) out.removed = true;
+      return out;
     });
+    if (people.every((p) => p.removed)) delete people[0].removed; // never a board without a single lane
+    // removed people stay valid owners: their cards wait in the trash
     const valid = new Set([...people.map((p) => p.id), COMMON, REGULAR, AUCTION]);
     const tasks = data.tasks
       .filter((t) => t && typeof t.id === "string" && valid.has(t.owner) && cleanText(t.text))
@@ -556,7 +614,10 @@ export function parse(raw) {
       }));
     const categories = cleanCategories(data.categories);
     const docFolders = cleanDocFolders(data.docFolders);
-    return { version: 1, people, tasks, contacts: cleanContacts(data.contacts, categories), categories, docs: cleanDocs(data.docs, docFolders), docFolders };
+    const migrations = Array.isArray(data.migrations)
+      ? [...new Set(data.migrations.filter((m) => typeof m === "string" && /^[\w.-]{1,64}$/.test(m)))].slice(0, 100)
+      : [];
+    return { version: 1, people, tasks, contacts: cleanContacts(data.contacts, categories), categories, docs: cleanDocs(data.docs, docFolders), docFolders, migrations };
   } catch {
     return initialState();
   }

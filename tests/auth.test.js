@@ -72,7 +72,7 @@ test("최고 관리자 manages accounts; members cannot; the last admin is prote
   const added = await call(store, "add", { cookie: admin, body: { username: "kim", name: "김종문", password: "kim1", admin: false } });
   assert.equal(added.status, 200);
   assert.equal((await call(store, "add", { cookie: admin, body: { username: "kim", password: "xxxx" } })).status, 409);
-  assert.equal((await call(store, "add", { cookie: admin, body: { username: "한글", password: "xxxx" } })).status, 400);
+  assert.equal((await call(store, "add", { cookie: admin, body: { username: "kim!", password: "xxxx" } })).status, 400);
   const kim = cookieOf(await login(store, "kim", "kim1"));
   assert.equal((await call(store, "users", { method: "GET", cookie: kim })).status, 403);
   assert.equal((await call(store, "add", { cookie: kim, body: { username: "x2", password: "xxxx" } })).status, 403);
@@ -113,6 +113,26 @@ test("per-account lanes: admin sets them, they come back in me; the seeded admin
   const adminId = me.json.user.id;
   await call(store, "update", { cookie: admin, body: { id: adminId, name: "최고 관리자" } });
   assert.equal((await call(store, "me", { method: "GET", cookie: admin })).json.user.name, "최고 관리자");
+});
+
+test("한글 아이디: create, log in however it was typed (NFC/NFD, spaces), and rename an id", async () => {
+  const store = memoryStore();
+  const admin = cookieOf(await login(store, "admin", "1234"));
+  const added = await call(store, "add", { cookie: admin, body: { username: "이강현", name: "이강현", password: "lee1" } });
+  assert.equal(added.status, 200);
+  assert.equal(added.json.user.username, "이강현");
+  assert.equal((await login(store, " 이강현 ", "lee1")).status, 200);
+  assert.equal((await login(store, "이강현".normalize("NFD"), "lee1")).status, 200, "decomposed 한글 (macOS/iOS) is the same id");
+  assert.equal((await call(store, "add", { cookie: admin, body: { username: "이강현".normalize("NFD"), password: "xxxx" } })).status, 409);
+  assert.equal((await call(store, "add", { cookie: admin, body: { username: "이", password: "xxxx" } })).status, 400, "2 characters at least");
+  assert.equal((await call(store, "add", { cookie: admin, body: { username: "이 강현", password: "xxxx" } })).status, 400, "no spaces inside");
+  // an existing English id becomes a 한글 one
+  await call(store, "add", { cookie: admin, body: { username: "leegh2", name: "박영모", password: "park1" } });
+  const id = (await call(store, "users", { method: "GET", cookie: admin })).json.users.find((u) => u.username === "leegh2").id;
+  assert.equal((await call(store, "update", { cookie: admin, body: { id, username: "이강현" } })).status, 409, "taken");
+  assert.equal((await call(store, "update", { cookie: admin, body: { id, username: "박영모" } })).status, 200);
+  assert.equal((await login(store, "leegh2", "park1")).status, 401);
+  assert.equal((await login(store, "박영모", "park1")).status, 200);
 });
 
 test("checkSession: deep re-checks the account, shallow only the signature (no store read once warm)", async () => {

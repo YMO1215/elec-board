@@ -91,7 +91,8 @@ export function openAccount(me, {
   let adding = false;
 
   function paint() {
-    inner.replaceChildren(
+    // replaceChildren() (unlike h()) turns null into the text "null": leave the missing parts out instead
+    inner.replaceChildren(...[
       h("header", { class: "cal-head" },
         h("h2", { class: "cal-title" }, "내 계정"),
         h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: () => animateClose(dialog) }, icon("x"))),
@@ -101,7 +102,8 @@ export function openAccount(me, {
       me.defaultPw ? h("p", { class: "acct-warn", role: "note" }, "기본 비밀번호(1234)를 쓰고 있어요. 아래에서 바꿔 주세요 — 주소만 알면 누구나 들어올 수 있습니다.") : null,
       passwordForm(),
       ...(me.admin ? [adminSection()].flat() : []), // 계정 관리 (+ 칸 관리 once loaded)
-      h("button", { class: "text-btn acct-logout", type: "button", onClick: async () => { await logout(); animateClose(dialog); onLogout(); } }, "로그아웃"));
+      h("button", { class: "text-btn acct-logout", type: "button", onClick: async () => { await logout(); animateClose(dialog); onLogout(); } }, "로그아웃"),
+    ].filter(Boolean));
   }
 
   function passwordForm() {
@@ -136,6 +138,7 @@ export function openAccount(me, {
       h("div", { class: "acct-who" }, h("b", {}, u.name), h("span", {}, u.username), u.admin ? h("i", { class: "acct-badge" }, "최고 관리자") : null),
       lanePicker(u),
       h("div", { class: "acct-actions" },
+        h("button", { class: "text-btn", type: "button", onClick: () => changeId(u) }, "아이디 바꾸기"),
         h("button", { class: "text-btn", type: "button", onClick: () => rename(u) }, "이름 바꾸기"),
         h("button", { class: "text-btn", type: "button", onClick: () => resetPassword(u) }, "비밀번호 초기화"),
         u.id !== me.id ? h("button", { class: "text-btn", type: "button", onClick: () => update(u, { admin: !u.admin }, u.admin ? "일반 계정으로 바꿨어요" : "최고 관리자로 지정했어요") }, u.admin ? "관리자 해제" : "관리자 지정") : null,
@@ -164,6 +167,12 @@ export function openAccount(me, {
         : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 모든 칸" : byName.length ? "기본: 이름이 같은 칸" : "기본: 모든 칸"));
   }
 
+  function changeId(u) {
+    const id = window.prompt(`${u.name}의 로그인 아이디 (한글·영문·숫자, 예: ${u.name})`, u.username);
+    if (id === null || !id.trim() || id.trim() === u.username) return;
+    update(u, { username: id.trim() }, `아이디를 ${id.trim()}(으)로 바꿨어요 — 다음 로그인부터 새 아이디로`);
+  }
+
   function rename(u) {
     const name = window.prompt(`${u.username}의 이름`, u.name);
     if (name === null || !name.trim() || name.trim() === u.name) return;
@@ -190,7 +199,7 @@ export function openAccount(me, {
   }
 
   function addForm() {
-    const id = h("input", { class: "contact-input", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "아이디 (영문·숫자)", "aria-label": "아이디" });
+    const id = h("input", { class: "contact-input", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "아이디 (한글·영문·숫자, 예: 이강현)", "aria-label": "아이디" });
     const name = h("input", { class: "contact-input", autocomplete: "off", placeholder: "이름", "aria-label": "이름" });
     const pw = h("input", { class: "contact-input", type: "password", autocomplete: "new-password", placeholder: `비밀번호 (${MIN_PASSWORD}자 이상)`, "aria-label": "비밀번호" });
     const admin = h("input", { type: "checkbox" });

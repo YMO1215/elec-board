@@ -3,6 +3,7 @@
 //   DELETE { urls: [...] }                      removes those files from Blob
 // Optional BOARD_KEY as in api/board.js.
 import { handleDelete, handleUpload } from "../lib/photo-upload.js";
+import { requireLogin } from "../lib/guard.js";
 
 async function readBody(req) {
   if (Buffer.isBuffer(req.body)) return req.body;
@@ -14,6 +15,7 @@ async function readBody(req) {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   try {
+    if (!(await requireLogin(req, res))) return;
     const { put, del } = await import("@vercel/blob");
     const key = process.env.BOARD_KEY || null;
     const query = req.query || {};

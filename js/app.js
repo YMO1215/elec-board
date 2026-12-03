@@ -27,6 +27,11 @@ import { makeZip } from "./zip.js";
 import { SITE, fetchTwilight, twilightText } from "./twilight.js";
 import { renderAuctionMap } from "./auctionview.js";
 import { fetchUsage, formatBytes, usageEl } from "./usage.js";
+import { ensureLogin, openAccount, showLogin } from "./account.js";
+
+// Login first: nothing of the board — not even this browser's cached copy — is drawn before the server knows who
+// this is. null = no shared storage / offline: the app runs on this device only, as before logins existed.
+let me = await ensureLogin();
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const DRAG_THRESHOLD = 3;
@@ -120,7 +125,8 @@ function showStatus({ mode, pending, detail }) {
   const el = document.getElementById("sync");
   let text;
   let tone;
-  if (mode === "connecting") [text, tone] = ["연결 중…", "wait"];
+  if (detail === "login") { [text, tone] = ["로그인이 필요해요", "warn"]; relogin(); }
+  else if (mode === "connecting") [text, tone] = ["연결 중…", "wait"];
   else if (mode === "shared" && detail === "offline") [text, tone] = [`오프라인 · 저장 대기 ${pending}`, "warn"];
   else if (mode === "shared" && detail) [text, tone] = [`저장 실패 — ${detail}`, "warn"];
   else if (mode === "shared") [text, tone] = [pending ? "저장 중…" : "팀과 공유 중", "live"];
@@ -132,6 +138,43 @@ function showStatus({ mode, pending, detail }) {
   // the short label stays on one line in the top bar; the reason is one tap / hover away
   el.title = detail === "not_configured" ? "공유 저장소가 연결되지 않아 이 브라우저에만 저장됩니다." : "";
 }
+
+// ---------------------------------------------------------------- login / 내 계정
+
+// The session ended while the board was open (password changed on another device, account deleted, 30 days idle):
+// the login card comes up over the board and the changes still waiting in the queue are sent once signed in again.
+let relogging = false;
+function relogin() {
+  if (relogging) return;
+  relogging = true;
+  showLogin({ message: "로그인이 만료됐어요. 다시 로그인하면 이어서 저장돼요." }).then((user) => {
+    relogging = false;
+    me = user;
+    paintAccountButton();
+    if (sync.mode === "shared") { sync.flush(); sync.poll(); } else connect();
+  });
+}
+
+function paintAccountButton() {
+  const btn = document.getElementById("acctBtn");
+  btn.disabled = !me;
+  btn.classList.toggle("has-warn", Boolean(me?.defaultPw));
+  btn.title = me ? `${me.name} (${me.username})${me.defaultPw ? " — 기본 비밀번호를 바꿔 주세요" : ""}` : "";
+  btn.setAttribute("aria-label", me ? `내 계정: ${me.name}` : "업무 보드");
+}
+
+document.getElementById("acctBtn").addEventListener("click", () => {
+  if (!me) return;
+  openAccount(me, {
+    toast,
+    onChange: (user) => { me = user; paintAccountButton(); },
+    onLogout: () => {
+      // this browser's copy of the board goes with the session
+      try { storage.removeItem(STORAGE_KEY); } catch { /* private mode */ }
+      location.reload();
+    },
+  });
+});
 
 // ---------------------------------------------------------------- dom helpers
 
@@ -2692,3 +2735,5 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) roll
 stamp();
 render();
 connect();
+paintAccountButton();
+if (me?.defaultPw) setTimeout(() => toast("기본 비밀번호(1234)를 쓰고 있어요 — 왼쪽 위 아이콘을 눌러 바꿔 주세요."), 800);

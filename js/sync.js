@@ -60,6 +60,7 @@ export function createSync({ fetchImpl = (...a) => fetch(...a), key = null, onCh
         return false;
       }
       if (r.status === 503 || r.status === 404) { setMode("local", "not_configured"); return false; }
+      if (r.status === 401 && r.json?.error === "login_required") { setMode("local", "login"); return false; } // app shows the login card, then starts again
       if (r.status === 401) { setMode("error", "key"); return false; }
       if (r.status !== 200 || !r.json) { setMode("local", "error"); return false; }
       server = { version: r.json.version, state: r.json.state };
@@ -93,6 +94,7 @@ export function createSync({ fetchImpl = (...a) => fetch(...a), key = null, onCh
         setMode("shared", "offline");
         return;
       }
+      if (r.status === 401 && r.json?.error === "login_required") { setMode("shared", "login"); return; }
       if (r.status !== 200 || !r.json || r.json.unchanged) {
         if (r.status === 200) setMode("shared");
         return;
@@ -128,6 +130,10 @@ export function createSync({ fetchImpl = (...a) => fetch(...a), key = null, onCh
           } else if (r.status === 409) {
             server = { version: r.json.version, state: r.json.state };
             onChange(); // re-apply the same op on the newer board in the next loop turn
+          } else if (r.status === 401 && r.json?.error === "login_required") {
+            // signed out meanwhile: keep the change queued; it goes out after the login card (flush again)
+            setMode("shared", "login");
+            return;
           } else {
             // Rejected (validation / key): drop this op so the queue cannot jam forever.
             pending.shift();

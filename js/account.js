@@ -1,0 +1,198 @@
+// Login screen, "내 계정" sheet (password, logout) and account management for the 최고 관리자.
+// The server (api/auth, lib/auth.js) decides everything; this file only asks and shows.
+import { h } from "./dom.js";
+import { icon } from "./icons.js";
+import { animateClose, wireDialog } from "./motion.js";
+
+const MIN_PASSWORD = 4; // = lib/auth.js
+
+async function api(action, { method = "POST", body } = {}) {
+  const res = await fetch(`api/auth?action=${action}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+    credentials: "same-origin",
+  });
+  let json = {};
+  try { json = await res.json(); } catch { /* empty */ }
+  return { status: res.status, json };
+}
+
+/**
+ * Before the board shows anything: the signed-in account, or the login screen until someone signs in.
+ * Resolves null when the server has no shared storage / cannot be reached (the app then runs on this device only,
+ * exactly as before logins existed).
+ */
+export async function ensureLogin() {
+  let r;
+  try { r = await api("me", { method: "GET" }); } catch { return null; } // offline
+  if (r.status === 200) return r.json.user;
+  if (r.status !== 401) return null; // 503 not configured / 404 old deploy / storage error
+  return showLogin();
+}
+
+/** Full-screen login card. Resolves with the account once the server accepts. */
+export function showLogin({ message = "" } = {}) {
+  document.body.classList.add("is-locked");
+  return new Promise((resolve) => {
+    const err = h("p", { class: "login-error", role: "alert" }, message);
+    const user = h("input", { class: "contact-input login-input", name: "username", autocomplete: "username", autocapitalize: "off", spellcheck: "false", placeholder: "아이디", "aria-label": "아이디", required: true });
+    const pass = h("input", { class: "contact-input login-input", name: "password", type: "password", autocomplete: "current-password", placeholder: "비밀번호", "aria-label": "비밀번호", required: true });
+    const submit = h("button", { class: "login-submit", type: "submit" }, "로그인");
+    const form = h("form", { class: "login-card", novalidate: true },
+      h("p", { class: "login-brand" }, h("span", { class: "app-mark", "aria-hidden": "true" }), "업무 보드"),
+      h("h1", { class: "login-title" }, "로그인"),
+      user, pass, err, submit);
+    const screen = h("div", { class: "login-screen" }, form);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!user.value.trim() || !pass.value) { err.textContent = "아이디와 비밀번호를 입력하세요."; return; }
+      submit.disabled = true;
+      submit.textContent = "확인 중…";
+      let r;
+      try { r = await api("login", { body: { username: user.value, password: pass.value } }); } catch { r = { status: 0, json: { message: "서버에 연결하지 못했어요. 인터넷 연결을 확인하세요." } }; }
+      submit.disabled = false;
+      submit.textContent = "로그인";
+      if (r.status === 200) {
+        screen.remove();
+        document.body.classList.remove("is-locked");
+        resolve(r.json.user);
+        return;
+      }
+      err.textContent = r.json.message || "로그인하지 못했어요.";
+      pass.select();
+    });
+    document.body.append(screen);
+    (user.value ? pass : user).focus();
+  });
+}
+
+export async function logout() {
+  try { await api("logout"); } catch { /* the cookie goes anyway on the next 401 */ }
+}
+
+// ---------------------------------------------------------------- 내 계정 sheet
+
+/**
+ * me: the signed-in account. onChange(me) after the password / name changed; onLogout() after logging out.
+ */
+export function openAccount(me, { onChange = () => {}, onLogout = () => {}, toast = () => {} } = {}) {
+  const dialog = h("dialog", { class: "cal account", "aria-label": "내 계정" });
+  wireDialog(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+  const inner = h("div", { class: "cal-inner" });
+  dialog.append(inner);
+
+  let users = null; // 최고 관리자: the account list once loaded
+  let adding = false;
+
+  function paint() {
+    inner.replaceChildren(
+      h("header", { class: "cal-head" },
+        h("h2", { class: "cal-title" }, "내 계정"),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: () => animateClose(dialog) }, icon("x"))),
+      h("div", { class: "acct-me" },
+        h("span", { class: "acct-avatar", "aria-hidden": "true" }, (me.name || me.username).slice(0, 1)),
+        h("div", {}, h("p", { class: "acct-name" }, me.name), h("p", { class: "acct-id" }, `${me.username}${me.admin ? " · 최고 관리자" : ""}`))),
+      me.defaultPw ? h("p", { class: "acct-warn", role: "note" }, "기본 비밀번호(1234)를 쓰고 있어요. 아래에서 바꿔 주세요 — 주소만 알면 누구나 들어올 수 있습니다.") : null,
+      passwordForm(),
+      me.admin ? adminSection() : null,
+      h("button", { class: "text-btn acct-logout", type: "button", onClick: async () => { await logout(); animateClose(dialog); onLogout(); } }, "로그아웃"));
+  }
+
+  function passwordForm() {
+    const cur = h("input", { class: "contact-input", type: "password", autocomplete: "current-password", placeholder: "현재 비밀번호", "aria-label": "현재 비밀번호" });
+    const next = h("input", { class: "contact-input", type: "password", autocomplete: "new-password", placeholder: `새 비밀번호 (${MIN_PASSWORD}자 이상)`, "aria-label": "새 비밀번호" });
+    const again = h("input", { class: "contact-input", type: "password", autocomplete: "new-password", placeholder: "새 비밀번호 다시", "aria-label": "새 비밀번호 확인" });
+    const msg = h("p", { class: "acct-msg", role: "status" });
+    const form = h("form", { class: "acct-block" }, h("h3", {}, "비밀번호 변경"), cur, next, again, msg,
+      h("button", { class: "login-submit is-small", type: "submit" }, "변경"));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (next.value !== again.value) { msg.textContent = "새 비밀번호 두 칸이 달라요."; return; }
+      if (next.value.length < MIN_PASSWORD) { msg.textContent = `새 비밀번호는 ${MIN_PASSWORD}자 이상이어야 해요.`; return; }
+      const r = await api("password", { body: { current: cur.value, next: next.value } });
+      if (r.status !== 200) { msg.textContent = r.json.message || "바꾸지 못했어요."; return; }
+      me = r.json.user;
+      onChange(me);
+      toast("비밀번호를 바꿨어요. 다른 기기에서는 다시 로그인해야 해요.");
+      paint();
+    });
+    return form;
+  }
+
+  function adminSection() {
+    const box = h("section", { class: "acct-block" }, h("h3", {}, "계정 관리", h("span", {}, "최고 관리자")));
+    if (!users) {
+      box.append(h("p", { class: "acct-msg" }, "불러오는 중…"));
+      api("users", { method: "GET" }).then((r) => { users = r.status === 200 ? r.json.users : []; paint(); });
+      return box;
+    }
+    box.append(h("ul", { class: "acct-list" }, users.map((u) => h("li", { class: "acct-row" },
+      h("div", { class: "acct-who" }, h("b", {}, u.name), h("span", {}, u.username), u.admin ? h("i", { class: "acct-badge" }, "최고 관리자") : null),
+      h("div", { class: "acct-actions" },
+        h("button", { class: "text-btn", type: "button", onClick: () => resetPassword(u) }, "비밀번호 초기화"),
+        u.id !== me.id ? h("button", { class: "text-btn", type: "button", onClick: () => update(u, { admin: !u.admin }, u.admin ? "일반 계정으로 바꿨어요" : "최고 관리자로 지정했어요") }, u.admin ? "관리자 해제" : "관리자 지정") : null,
+        u.id !== me.id ? h("button", { class: "text-btn is-danger", type: "button", onClick: (e) => remove(u, e.currentTarget) }, "삭제") : null)))));
+    box.append(adding ? addForm() : h("button", { class: "text-btn acct-add", type: "button", onClick: () => { adding = true; paint(); } }, icon("plus", 16), "계정 추가"));
+    return box;
+  }
+
+  function addForm() {
+    const id = h("input", { class: "contact-input", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "아이디 (영문·숫자)", "aria-label": "아이디" });
+    const name = h("input", { class: "contact-input", autocomplete: "off", placeholder: "이름", "aria-label": "이름" });
+    const pw = h("input", { class: "contact-input", type: "password", autocomplete: "new-password", placeholder: `비밀번호 (${MIN_PASSWORD}자 이상)`, "aria-label": "비밀번호" });
+    const admin = h("input", { type: "checkbox" });
+    const msg = h("p", { class: "acct-msg", role: "status" });
+    const form = h("form", { class: "acct-add-form" }, id, name, pw,
+      h("label", { class: "acct-check" }, admin, "최고 관리자로 만들기"), msg,
+      h("div", { class: "acct-form-actions" },
+        h("button", { class: "text-btn", type: "button", onClick: () => { adding = false; paint(); } }, "취소"),
+        h("button", { class: "login-submit is-small", type: "submit" }, "추가")));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await api("add", { body: { username: id.value, name: name.value, password: pw.value, admin: admin.checked } });
+      if (r.status !== 200) { msg.textContent = r.json.message || "추가하지 못했어요."; return; }
+      users = r.json.users;
+      adding = false;
+      toast(`${r.json.user.name}(${r.json.user.username}) 계정을 만들었어요`);
+      paint();
+    });
+    queueMicrotask(() => id.focus());
+    return form;
+  }
+
+  async function update(u, change, done) {
+    const r = await api("update", { body: { id: u.id, ...change } });
+    if (r.status !== 200) { toast(r.json.message || "바꾸지 못했어요."); return; }
+    users = r.json.users;
+    toast(done);
+    paint();
+  }
+
+  function resetPassword(u) {
+    const pw = window.prompt(`${u.name}(${u.username})의 새 비밀번호 (${MIN_PASSWORD}자 이상)`);
+    if (pw === null) return;
+    if (pw.length < MIN_PASSWORD) { toast(`비밀번호는 ${MIN_PASSWORD}자 이상이어야 해요.`); return; }
+    update(u, { password: pw }, `${u.name}의 비밀번호를 바꿨어요`);
+  }
+
+  async function remove(u, btn) {
+    if (btn.dataset.confirm !== "1") { // two taps, like the trash
+      btn.dataset.confirm = "1";
+      btn.textContent = "한 번 더 누르면 삭제";
+      setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "삭제"; } }, 3000);
+      return;
+    }
+    const r = await api("delete", { body: { id: u.id } });
+    if (r.status !== 200) { toast(r.json.message || "지우지 못했어요."); return; }
+    users = r.json.users;
+    toast(`${u.name}(${u.username}) 계정을 지웠어요`);
+    paint();
+  }
+
+  paint();
+  document.body.append(dialog);
+  dialog.showModal();
+}

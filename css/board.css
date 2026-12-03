@@ -199,6 +199,11 @@ button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer
   gap: 12px;
 }
 .app-name { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; }
+/* the app name is the 내 계정 button (signed in) */
+button.app-name { position: relative; min-height: 44px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: var(--r-control); background: none; color: var(--label); }
+button.app-name:disabled { cursor: default; opacity: 1; }
+button.app-name:not(:disabled):hover { background: var(--fill); }
+button.app-name.has-warn .app-mark { box-shadow: 0 0 0 2px var(--secondary-background), 0 0 0 4px var(--destructive); } /* default password still in use */
 .app-mark { /* same mark as the favicon: blue squircle with a white dot */
   width: 22px;
   height: 22px;
@@ -1444,6 +1449,61 @@ dialog.is-closing::backdrop { animation: fade-out 0.22s var(--ease) forwards; }
 /* spring-in HUD */
 @keyframes toast-in { from { opacity: 0; transform: translateY(20px) scale(0.92); } }
 .toast.is-in { animation: toast-in 0.5s cubic-bezier(0.34, 1.35, 0.64, 1) both; }
+
+/* ---------------------------------------------------------------- login + 내 계정 */
+
+body.is-locked .topbar, body.is-locked .page, body.is-locked .toast:not(:popover-open) { visibility: hidden; } /* nothing of the board before login */
+.login-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--system-background);
+}
+.login-card {
+  display: grid;
+  gap: 10px;
+  width: min(360px, 100%);
+  padding: 28px 22px 22px;
+  border-radius: var(--r-sheet);
+  background: var(--secondary-background);
+  border: 0.5px solid var(--separator);
+  box-shadow: var(--shadow-float);
+}
+.login-brand { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 17px; font-weight: 600; }
+.login-title { margin: 6px 0 8px; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.03em; }
+.login-input { min-height: 48px; font-size: 17px; } /* ≥16px: iOS does not zoom in on focus */
+.login-error { min-height: 18px; margin: 0; font-size: 13px; line-height: 18px; color: var(--destructive); }
+.login-submit { min-height: 48px; border: 0; border-radius: var(--r-control); background: var(--tint); color: #fff; font-size: 17px; font-weight: 600; }
+.login-submit:disabled { opacity: 0.6; }
+.login-submit:active { transform: scale(0.98); }
+.login-submit.is-small { justify-self: end; min-height: 40px; padding: 0 18px; font-size: 15px; }
+
+dialog.cal.account { width: min(520px, calc(100vw - 20px)); }
+.acct-me { display: flex; align-items: center; gap: 12px; padding: 4px; }
+.acct-avatar { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--tint); color: #fff; font-size: 18px; font-weight: 700; }
+.acct-name { margin: 0; font-size: 17px; font-weight: 700; }
+.acct-id { margin: 0; font-size: 13px; color: var(--secondary-label); }
+.acct-warn { margin: 0; padding: 10px 12px; border-radius: var(--r-control); background: color-mix(in srgb, var(--destructive) 12%, var(--secondary-background)); color: var(--destructive); font-size: 13px; line-height: 18px; font-weight: 600; }
+.acct-block { display: grid; gap: 8px; padding: 12px 4px 4px; border-top: 0.5px solid var(--separator); }
+.acct-block h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.acct-block h3 span { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--secondary-label); }
+.acct-msg { min-height: 16px; margin: 0; font-size: 12px; line-height: 16px; color: var(--destructive); }
+.acct-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.acct-row { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--r-control); background: var(--fill); }
+.acct-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.acct-who span { font-size: 13px; color: var(--secondary-label); }
+.acct-badge { padding: 1px 6px; border-radius: 6px; background: var(--tint); color: #fff; font-size: 11px; font-style: normal; font-weight: 700; }
+.acct-actions { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.acct-actions .text-btn { min-height: 32px; font-size: 13px; }
+.text-btn.is-danger { color: var(--destructive); }
+.acct-add { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+.acct-add-form { display: grid; gap: 8px; padding: 10px; border-radius: var(--r-control); background: var(--fill); }
+.acct-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.acct-form-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.acct-logout { justify-self: start; color: var(--destructive); }
 
 /* ---------------------------------------------------------------- 경매장 tab: 배치도 + 중도매인 번호 검색 */
 

@@ -85,11 +85,12 @@ export function renderAuctionMap(section) {
 
   section.replaceChildren(
     h("header", { class: "map-head" },
-      h("div", { class: "map-title" }, h("h2", { id: "map-title" }, "경매장 배치도"), h("p", {}, "중도매인 잔품처리장 · 2025")),
+      h("span", { class: "avatar pa", "aria-hidden": "true" }, "경"),
+      h("div", { class: "map-title head-title" }, h("h2", { id: "map-title" }, "경매장 배치도"), h("p", {}, "중도매인 잔품처리장 · 2025")),
       h("div", { class: "map-zoom" }, zoomOut, zoomIn)),
     h("div", { class: "map-find" }, input, result, chips, breakers),
     scroller,
-    h("p", { class: "map-legend" }, h("i", { class: "swatch is-red", "aria-hidden": "true" }), "빨간 테두리 = 차단기가 2개인 자리(신설 회로)",
+    h("p", { class: "map-legend" }, h("span", { class: "map-legend-item" }, h("i", { class: "swatch is-red", "aria-hidden": "true" }), "빨간 테두리 = 차단기가 2개인 자리(신설 회로)"),
       h("span", { class: "map-howto" }, matchMedia("(pointer: coarse)").matches ? "두 손가락으로 확대·축소" : "마우스 휠로 확대·축소")),
     panelTable);
 

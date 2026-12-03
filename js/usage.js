@@ -30,7 +30,8 @@ export async function fetchUsage(key = null, fetchImpl = (...a) => fetch(...a)) 
 export function usageEl(usage) {
   const s = usageSummary(usage);
   return h("div", { class: `usage-meter tone-${s.tone}` },
-    h("p", { class: "usage-title" }, "Vercel 무료 저장공간 (사진)"),
+    h("div", { class: "usage-head" }, h("p", { class: "usage-title" }, "Vercel 무료 저장공간 (사진)"), h("span", { class: "usage-pct" }, `${s.pct.toFixed(1)}%`)),
     h("div", { class: "usage-bar", role: "img", "aria-label": `${s.pct.toFixed(1)}% 사용` }, h("span", { style: `width:${Math.max(s.pct, s.used ? 1 : 0)}%` })),
-    h("p", { class: "usage-text" }, `${formatBytes(s.used)} 사용 · ${formatBytes(s.left)} 남음 (총 ${formatBytes(s.limit)}${usage.count ? `, 사진 ${usage.count}장` : ""})`));
+    h("p", { class: "usage-text" }, h("span", {}, `${formatBytes(s.used)} 사용 · ${formatBytes(s.left)} 남음`),
+      h("span", {}, `총 ${formatBytes(s.limit)}${usage.count ? ` · 사진 ${usage.count}장` : ""}`)));
 }

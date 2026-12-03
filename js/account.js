@@ -95,20 +95,21 @@ export function openAccount(me, {
 
   let users = null; // 최고 관리자: the account list once loaded
   let adding = false;
+  let pwOpen = Boolean(me.defaultPw); // 비밀번호 변경: folded unless the default password is still in use
 
   function paint() {
     // replaceChildren() (unlike h()) turns null into the text "null": leave the missing parts out instead
     inner.replaceChildren(...[
-      h("header", { class: "cal-head" },
+      h("header", { class: "cal-head modal-head" },
         h("h2", { class: "cal-title" }, "내 계정"),
-        h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: () => animateClose(dialog) }, icon("x"))),
+        h("button", { class: "icon-btn is-lg", type: "button", "aria-label": "닫기", onClick: () => animateClose(dialog) }, icon("x"))),
       h("div", { class: "acct-me" },
         h("span", { class: "acct-avatar", "aria-hidden": "true" }, (me.name || me.username).slice(0, 1)),
-        h("div", {}, h("p", { class: "acct-name" }, me.name), h("p", { class: "acct-id" }, `${me.username}${me.admin ? " · 최고 관리자" : ""}`))),
+        h("div", { class: "acct-me-text" }, h("p", { class: "acct-name" }, me.name), h("p", { class: "acct-id" }, `${me.username}${me.admin ? " · 최고 관리자" : ""}`)),
+        h("button", { class: "text-btn btn-chip is-danger acct-logout", type: "button", onClick: async () => { await logout(); animateClose(dialog); onLogout(); } }, "로그아웃")),
       me.defaultPw ? h("p", { class: "acct-warn", role: "note" }, "기본 비밀번호(1234)를 쓰고 있어요. 아래에서 바꿔 주세요 — 주소만 알면 누구나 들어올 수 있습니다.") : null,
       passwordForm(),
       ...(me.admin ? [adminSection()].flat() : []), // 계정 관리 (+ 칸 관리 once loaded)
-      h("button", { class: "text-btn acct-logout", type: "button", onClick: async () => { await logout(); animateClose(dialog); onLogout(); } }, "로그아웃"),
     ].filter(Boolean));
   }
 
@@ -117,8 +118,13 @@ export function openAccount(me, {
     const next = h("input", { class: "contact-input", type: "password", autocomplete: "new-password", placeholder: `새 비밀번호 (${MIN_PASSWORD}자 이상)`, "aria-label": "새 비밀번호" });
     const again = h("input", { class: "contact-input", type: "password", autocomplete: "new-password", placeholder: "새 비밀번호 다시", "aria-label": "새 비밀번호 확인" });
     const msg = h("p", { class: "acct-msg", role: "status" });
-    const form = h("form", { class: "acct-block" }, h("h3", {}, "비밀번호 변경"), cur, next, again, msg,
+    const fields = h("div", { class: "acct-pw-fields", id: "acct-pw-fields", hidden: !pwOpen }, cur, next, again, msg,
       h("button", { class: "login-submit is-small", type: "submit" }, "변경"));
+    const toggle = h("button", {
+      class: "acct-fold", type: "button", "aria-expanded": String(pwOpen), "aria-controls": "acct-pw-fields",
+      onClick: () => { pwOpen = !pwOpen; toggle.setAttribute("aria-expanded", String(pwOpen)); fields.hidden = !pwOpen; if (pwOpen) cur.focus({ preventScroll: true }); },
+    }, h("span", {}, "비밀번호 변경"), icon("chevron-down", 18));
+    const form = h("form", { class: "acct-block acct-pw" }, h("h3", {}, toggle), fields);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (next.value !== again.value) { msg.textContent = "새 비밀번호 두 칸이 달라요."; return; }
@@ -142,15 +148,14 @@ export function openAccount(me, {
     }
     box.append(h("ul", { class: "acct-list" }, users.map((u) => h("li", { class: "acct-row" },
       h("div", { class: "acct-who" }, h("b", {}, u.name), h("span", {}, u.username), u.admin ? h("i", { class: "acct-badge" }, "최고 관리자") : null),
-      lanePicker(u),
-      journalSwitch(u),
+      h("div", { class: "acct-grid" }, ...lanePicker(u), ...journalSwitch(u)),
       h("div", { class: "acct-actions" },
-        h("button", { class: "text-btn", type: "button", onClick: () => changeId(u) }, "아이디 바꾸기"),
-        h("button", { class: "text-btn", type: "button", onClick: () => rename(u) }, "이름 바꾸기"),
-        h("button", { class: "text-btn", type: "button", onClick: () => resetPassword(u) }, "비밀번호 초기화"),
-        u.id !== me.id ? h("button", { class: "text-btn", type: "button", onClick: () => update(u, { admin: !u.admin }, u.admin ? "일반 계정으로 바꿨어요" : "최고 관리자로 지정했어요") }, u.admin ? "관리자 해제" : "관리자 지정") : null,
-        u.id !== me.id ? h("button", { class: "text-btn is-danger", type: "button", onClick: (e) => remove(u, e.currentTarget) }, "삭제") : null)))));
-    box.append(adding ? addForm() : h("button", { class: "text-btn acct-add", type: "button", onClick: () => { adding = true; paint(); } }, icon("plus", 16), "계정 추가"));
+        h("button", { class: "text-btn btn-chip", type: "button", onClick: () => changeId(u) }, "아이디 바꾸기"),
+        h("button", { class: "text-btn btn-chip", type: "button", onClick: () => rename(u) }, "이름 바꾸기"),
+        h("button", { class: "text-btn btn-chip", type: "button", onClick: () => resetPassword(u) }, "비밀번호 초기화"),
+        u.id !== me.id ? h("button", { class: "text-btn btn-chip", type: "button", onClick: () => update(u, { admin: !u.admin }, u.admin ? "일반 계정으로 바꿨어요" : "최고 관리자로 지정했어요") }, u.admin ? "관리자 해제" : "관리자 지정") : null,
+        u.id !== me.id ? h("button", { class: "text-btn btn-chip is-danger", type: "button", onClick: (e) => remove(u, e.currentTarget) }, "삭제") : null)))));
+    box.append(adding ? addForm() : h("button", { class: "text-btn btn-chip acct-add", type: "button", onClick: () => { adding = true; paint(); } }, icon("plus", 16), "계정 추가"));
     return [box, laneSection()];
   }
 
@@ -160,8 +165,7 @@ export function openAccount(me, {
     const byName = active.filter((p) => p.name === u.name).map((p) => p.id);
     const effective = Array.isArray(u.lanes) ? u.lanes : u.admin ? active.map((p) => p.id) : byName.length ? byName : active.map((p) => p.id);
     const set = (lanes) => update(u, { lanes }, "보이는 칸을 바꿨어요" + (u.id === me.id ? "" : " — 그 사람이 앱을 다시 열면 적용돼요"));
-    return h("div", { class: "acct-lanes", role: "group", "aria-label": `${u.name}에게 보이는 칸` },
-      h("span", { class: "acct-lanes-label" }, "보이는 칸"),
+    return [h("span", { class: "acct-lanes-label" }, "보이는 칸"), h("div", { class: "acct-lanes", role: "group", "aria-label": `${u.name}에게 보이는 칸` },
       active.map((p) => {
         const on = effective.includes(p.id);
         return h("button", {
@@ -171,20 +175,20 @@ export function openAccount(me, {
       }),
       Array.isArray(u.lanes)
         ? h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: () => set(null) }, "기본으로")
-        : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 모든 칸" : byName.length ? "기본: 이름이 같은 칸" : "기본: 모든 칸"));
+        : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 모든 칸" : byName.length ? "기본: 이름이 같은 칸" : "기본: 모든 칸"))];
   }
 
   /** 검침일지 tab (PC only): always for a 최고 관리자, otherwise only when granted here. */
   function journalSwitch(u) {
-    if (u.admin) return h("div", { class: "acct-lanes" }, h("span", { class: "acct-lanes-label" }, "검침일지"), h("span", { class: "acct-lanes-default" }, "최고 관리자는 항상 볼 수 있음 (PC에서)"));
+    const label = h("span", { class: "acct-lanes-label" }, "검침일지");
+    if (u.admin) return [label, h("div", { class: "acct-lanes" }, h("span", { class: "acct-lanes-default" }, "최고 관리자는 항상 볼 수 있음 (PC에서)"))];
     const on = Boolean(u.journalGranted);
-    return h("div", { class: "acct-lanes" },
-      h("span", { class: "acct-lanes-label" }, "검침일지"),
+    return [label, h("div", { class: "acct-lanes" },
       h("button", {
         class: "acct-lane acct-journal", type: "button", role: "switch", "aria-checked": String(on), "aria-pressed": String(on),
         onClick: () => update(u, { journal: !on }, on ? `${u.name}의 검침일지 권한을 거뒀어요` : `${u.name}에게 검침일지를 열었어요 — PC에서 앱을 다시 열면 탭이 보여요`),
       }, on ? "볼 수 있음" : "볼 수 없음"),
-      h("span", { class: "acct-lanes-default" }, "PC에서만"));
+      h("span", { class: "acct-lanes-default" }, "PC에서만"))];
   }
 
   function changeId(u) {
@@ -204,13 +208,14 @@ export function openAccount(me, {
     const all = people();
     const activeCount = all.filter((p) => !p.removed).length;
     return h("section", { class: "acct-block" },
-      h("h3", {}, "칸 관리", h("span", {}, "삭제하면 그 칸의 업무는 휴지통으로(30일 안에 복구)")),
-      h("ul", { class: "acct-list" }, all.map((p) => h("li", { class: `acct-row acct-lane-row${p.removed ? " is-removed" : ""}` },
+      h("h3", {}, "칸 관리"),
+      h("p", { class: "acct-desc" }, "칸을 삭제하면 그 칸의 업무는 휴지통으로 가요 (30일 안에 복구)."),
+      h("ul", { class: "acct-lane-list" }, all.map((p) => h("li", { class: `acct-lane-row${p.removed ? " is-removed" : ""}` },
         h("div", { class: "acct-who" }, h("span", { class: `avatar ${p.id} sm`, "aria-hidden": "true" }, p.name.slice(0, 1)), h("b", {}, p.name), p.removed ? h("span", {}, "삭제됨") : null),
         h("div", { class: "acct-actions" }, p.removed
-          ? h("button", { class: "text-btn", type: "button", onClick: () => { restorePerson(p.id); toast(`${p.name} 칸을 되살렸어요 (업무는 휴지통에서 복구)`); paint(); } }, "복구")
+          ? h("button", { class: "text-btn btn-chip", type: "button", onClick: () => { restorePerson(p.id); toast(`${p.name} 칸을 되살렸어요 (업무는 휴지통에서 복구)`); paint(); } }, "복구")
           : activeCount > 1
-            ? h("button", { class: "text-btn is-danger", type: "button", onClick: (e) => {
+            ? h("button", { class: "text-btn btn-chip is-danger", type: "button", onClick: (e) => {
               const btn = e.currentTarget;
               if (btn.dataset.confirm !== "1") { btn.dataset.confirm = "1"; btn.textContent = "한 번 더 누르면 칸 삭제"; setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "칸 삭제"; } }, 3000); return; }
               removePerson(p.id); toast(`${p.name} 칸을 지웠어요 — 업무는 휴지통에 있어요`); paint();

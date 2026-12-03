@@ -72,7 +72,7 @@ export function openCalendar({ people, today }) {
       draw(delta < 0 ? "prev" : "next");
     };
     dialog.replaceChildren(h("div", { class: "cal-inner" },
-      h("header", { class: "cal-head" },
+      h("header", { class: "cal-head modal-head" },
         h("h2", { class: "cal-title" }, `${year}년 ${month}월`),
         h("button", { class: "cal-today", type: "button", onClick: () => { [year, month] = today.split("-").map(Number); selected = today; draw("today"); } }, "오늘"),
         h("button", { class: "icon-btn cal-btn", type: "button", "aria-label": "이전 달", dataset: { nav: "prev" }, onClick: () => nav(-1) }, icon("chevron-left", 20)),

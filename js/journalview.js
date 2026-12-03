@@ -151,7 +151,11 @@ function calendar(section) {
       label ? h("span", { class: `jn-dot ${cls}`, title: label }) : null));
     })))),
     h("tfoot", {}, h("tr", {}, h("td", { colspan: "7" },
-      h("span", { class: "jn-legend" }, h("span", { class: "jn-dot is-edited" }), "수정", h("span", { class: "jn-dot is-saved" }), "저장", h("span", { class: "jn-dot is-computed" }), "계산", h("span", { class: "jn-warn" }, "⚠"), "기록 누락/보간")))));
+      h("span", { class: "jn-legend" },
+        h("span", {}, h("span", { class: "jn-dot is-edited" }), "수정"),
+        h("span", {}, h("span", { class: "jn-dot is-saved" }), "저장"),
+        h("span", {}, h("span", { class: "jn-dot is-computed" }), "계산"),
+        h("span", {}, h("span", { class: "jn-warn" }, "⚠"), "기록 누락/보간"))))));
 }
 
 function monthSummary() {
@@ -159,7 +163,8 @@ function monthSummary() {
   if (!m) return null;
   return h("section", { class: "jn-month" },
     h("h3", {}, `${Number(month.slice(5))}월 누계`, m.complete ? null : h("span", { class: "jn-badge" }, "진행 중"), h("span", { class: "jn-range" }, `${m.from} ~ ${m.to} · ${m.dayCount}/${m.daysInMonth}일`)),
-    h("dl", { class: "jn-sum" }, [...SYSTEMS, "전체"].map((s) => [h("dt", {}, s), h("dd", {}, fmt(m.totalBySystem?.[s], s), h("small", {}, " kWh"))])),
+    h("dl", { class: "jn-sum" }, [...SYSTEMS, "전체"].map((s) => h("div", { class: `jn-sum-item${s === "전체" ? " is-total" : ""}` },
+      h("dt", {}, s), h("dd", {}, fmt(m.totalBySystem?.[s], s), h("small", {}, " kWh"))))),
     h("div", { class: "jn-actions" },
       h("button", { class: "text-btn", type: "button", onClick: (e) => printUrl(`api/journal?print=${month}`, e.currentTarget) }, "한 달 인쇄"),
       h("button", { class: "text-btn", type: "button", onClick: () => window.open(`api/journal?print=${month}`, "_blank", "noopener") }, "새 창에서 보기")));
@@ -196,19 +201,20 @@ function dayDetail() {
     Object.keys(d.override ?? {}).length
       ? h("p", { class: "jn-edited" }, `수정됨${d.editedBy || d.editedAt ? ` (${[d.editedBy, d.editedAt].filter(Boolean).join(", ")})` : ""} — 주황색 칸`)
       : null,
-    h("table", { class: "jn-table" },
+    h("div", { class: "jn-table-wrap" }, h("table", { class: "jn-table" },
       h("thead", {}, h("tr", {}, h("th", {}, "계통"), h("th", {}, "시간대"), h("th", { class: "num" }, "일일 사용량"), h("th", { class: "num" }, "월 누계"),
         h("th", { class: "num jn-reading" }, "엑셀 입력값", h("small", {}, "금일 지침")))),
       h("tbody", {}, rows),
-      h("tfoot", {}, h("tr", {}, h("th", { colspan: "2" }, "전체 합계"), h("td", { class: "num" }, fmt(d.dailyTotal?.전체)), h("td", { class: "num" }, fmt(d.monthToDateTotal?.전체)), h("td", { class: "jn-reading" })))),
+      h("tfoot", {}, h("tr", {}, h("th", { colspan: "2" }, "전체 합계"), h("td", { class: "num" }, fmt(d.dailyTotal?.전체)), h("td", { class: "num" }, fmt(d.monthToDateTotal?.전체)), h("td", { class: "jn-reading" }))))),
     h("p", { class: "jn-unit" }, "사용량 단위 kWh · 일지날짜 값 = 다음 날 ", String(data.journal.readingHour ?? 7), "시 검침 지침 기준 · ",
       hasReading
         ? `엑셀 입력값 = ${d.readAt ?? ""} 환산지침 (일일 사용량 = (금일 지침 − 전일 지침) × 배율)`
         : "엑셀 입력값(금일 지침)은 전기실 PC의 검침일지 프로그램을 업데이트하면 표시됩니다"),
     h("h4", {}, "점검 결과"),
-    h("table", { class: "jn-table jn-inspect" },
+    h("div", { class: "jn-table-wrap" }, h("table", { class: "jn-table jn-inspect" },
+      h("colgroup", {}, h("col", { class: "c-item" }), h("col", { class: "c-result" }), h("col", { class: "c-note" })),
       h("thead", {}, h("tr", {}, h("th", {}, "항목"), h("th", {}, "결과"), h("th", {}, "비고"))),
-      h("tbody", {}, (d.inspect ?? []).map((x) => h("tr", { class: x.result && x.result !== "양호" ? "is-bad" : "" }, h("td", {}, x.item), h("td", {}, x.result || ""), h("td", {}, x.note || ""))))),
+      h("tbody", {}, (d.inspect ?? []).map((x) => h("tr", { class: x.result && x.result !== "양호" ? "is-bad" : "" }, h("td", {}, x.item), h("td", {}, x.result || ""), h("td", {}, x.note || "")))))),
     h("p", { class: "jn-note" }, "수정은 전기실 PC의 검침일지 프로그램에서 합니다."));
 }
 

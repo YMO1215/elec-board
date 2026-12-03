@@ -582,10 +582,10 @@ function folderEl(task) {
       icon("chevron-down", 16)),
     h("div", { class: "folder-body" },
       h("div", { class: "folder-actions" },
-        h("button", { class: "text-btn", type: "button", "aria-label": `“${task.text}” 폴더에 사진 추가`, onClick: () => pickPhotos(task.id) },
+        h("button", { class: "text-btn btn-chip", type: "button", "aria-label": `“${task.text}” 폴더에 사진 추가`, onClick: () => pickPhotos(task.id) },
           icon("camera", 16), "사진 추가"),
         photos.length
-          ? h("button", { class: "text-btn", type: "button", "aria-label": `“${task.text}” 폴더 사진 ${photos.length}장 모두 내려받기`, onClick: () => downloadFolder(task) },
+          ? h("button", { class: "text-btn btn-chip", type: "button", "aria-label": `“${task.text}” 폴더 사진 ${photos.length}장 모두 내려받기`, onClick: () => downloadFolder(task) },
             icon("download", 16), "전체 다운")
           : null),
       photos.length
@@ -630,7 +630,7 @@ function fillAlbum() {
   const active = live.filter((t) => !t.done);
   const finished = live.filter((t) => t.done);
   albumDialog.replaceChildren(h("div", { class: "album-inner" },
-    h("header", { class: "album-head" },
+    h("header", { class: "album-head modal-head" },
       h("h2", { class: "cal-title" }, "사진첩"),
       h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: () => animateClose(albumDialog) }, icon("x"))),
     usage ? usageEl(usage) : null,
@@ -1115,7 +1115,7 @@ function openBuyerDialog(id) {
   const close = () => animateClose(dialog);
   const input = h("input", { class: "contact-input", type: "text", value: last, maxlength: 20, placeholder: "구매자 이름", "aria-label": "구매자 이름", autocomplete: "name" });
   const preview = h("p", { class: "buyer-preview", "aria-hidden": "true" }, buyerText(last || "이름"));
-  const go = h("button", { class: "text-btn doc-save", type: "button" }, "만들기");
+  const go = h("button", { class: "text-btn btn-primary doc-save", type: "button" }, "만들기");
   input.addEventListener("input", () => { preview.textContent = buyerText(input.value.trim() || "이름"); });
   const run = async () => {
     const name = input.value.trim();
@@ -1138,13 +1138,13 @@ function openBuyerDialog(id) {
   go.addEventListener("click", run);
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } });
   dialog.append(h("div", { class: "album-inner" },
-    h("header", { class: "album-head" },
+    h("header", { class: "album-head modal-head" },
       h("h2", { class: "cal-title" }, "구매자 표시본"),
       h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: close }, icon("x"))),
     h("p", { class: "album-note" }, `“${doc.name}” 첫 장 왼쪽 위에 빨간 구매자 이름을 넣고, 모든 장의 카드번호 끝 4자리·결제일자·상품명·판매자 정보·공급가액·부가세액에 노란 형광 표시를 해서 새 파일로 만들어요. 새 파일은 원본 아래에 보여요.`),
     input,
     preview,
-    h("div", { class: "folder-actions" }, h("span", { class: "spacer" }), h("button", { class: "text-btn quiet", type: "button", onClick: close }, "취소"), go)));
+    h("div", { class: "folder-actions modal-foot" }, h("span", { class: "spacer" }), h("button", { class: "text-btn quiet", type: "button", onClick: close }, "취소"), go)));
   wireDialog(dialog);
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
@@ -1219,7 +1219,7 @@ async function openDraftMergeDialog(ids) {
   const pagesText = (g) => (g ? g.rows.slice().sort((a, b) => (a.shipping - b.shipping) || (a.doc - b.doc) || (a.page - b.page)).map((r) => r.page).join("+") : "—");
   const dialog = h("dialog", { class: "cal album audit-sheet", "aria-label": "기안문 맞춤 병합" });
   const close = () => animateClose(dialog);
-  const go = h("button", { class: "text-btn doc-save", type: "button" }, match.ok ? "이 순서로 병합" : "불일치지만 병합");
+  const go = h("button", { class: "text-btn btn-primary doc-save", type: "button" }, match.ok ? "이 순서로 병합" : "불일치지만 병합");
   go.addEventListener("click", async () => {
     if (docsAll().length >= MAX_DOCS) { toast(`PDF 는 ${MAX_DOCS}개까지예요`); return; }
     go.disabled = true;
@@ -1246,7 +1246,7 @@ async function openDraftMergeDialog(ids) {
   const totalDraft = read.draft.total?.amount ?? null;
   const cell = (v, bad) => h("span", { role: "cell", class: bad ? "is-bad" : null }, v);
   dialog.append(h("div", { class: "album-inner" },
-    h("header", { class: "album-head" },
+    h("header", { class: "album-head modal-head" },
       h("h2", { class: "cal-title" }, "기안문 맞춤 병합"),
       h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: close }, icon("x"))),
     h("p", { class: `audit-verdict ${match.ok ? "is-ok" : "is-bad"}` }, icon(match.ok ? "check" : "x", 16), " ",
@@ -1265,7 +1265,7 @@ async function openDraftMergeDialog(ids) {
     errors.length ? h("ul", { class: "audit-list is-bad" }, errors.map((i) => h("li", {}, h("b", {}, i.where), " ", i.msg))) : null,
     warns.length ? h("ul", { class: "audit-list is-warn" }, warns.map((i) => h("li", {}, h("b", {}, i.where), " ", i.msg))) : null,
     h("p", { class: "album-note" }, `병합 결과: 영수증 ${match.order.length}쪽을 기안문 품목 순서대로(품목마다 상품 → 배송비)${loose ? ` + 알아보지 못한 ${loose}쪽(맨 뒤)` : ""}. 기안문은 병합에 넣지 않아요. 원본 PDF 는 그대로 남아요.`),
-    h("div", { class: "folder-actions" }, h("span", { class: "spacer" }), h("button", { class: "text-btn quiet", type: "button", onClick: close }, "취소"), go)));
+    h("div", { class: "folder-actions modal-foot" }, h("span", { class: "spacer" }), h("button", { class: "text-btn quiet", type: "button", onClick: close }, "취소"), go)));
   dialog.addEventListener("close", () => dialog.remove());
   wireDialog(dialog);
   document.body.append(dialog);
@@ -1319,7 +1319,7 @@ async function openAuditDialog(ids) {
   };
   input.addEventListener("input", paint);
   dialog.append(h("div", { class: "album-inner" },
-    h("header", { class: "album-head" },
+    h("header", { class: "album-head modal-head" },
       h("h2", { class: "cal-title" }, "영수증 검산"),
       h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: close }, icon("x"))),
     h("p", { class: "album-note" }, `${docs.map((d) => `“${d.name}”`).join(" · ")} — 같은 상품의 상품·배송비 영수증을 한 품목으로 묶고, 장마다 공급가액+부가세=승인금액, 부가세=승인금액÷11(내림)을 확인해요.`),
@@ -1385,7 +1385,7 @@ function openDocEditor(id) {
   const view = h("div", { class: "pe-view", tabindex: "0" }, h("div", { class: "pe-sheet" }, canvas));
   const info = h("span", { class: "pe-info" }, "불러오는 중…");
   const zoomLabel = h("span", { class: "pe-zoom" }, "100%");
-  const saveBtn = h("button", { class: "text-btn doc-save", type: "button", disabled: true }, "저장");
+  const saveBtn = h("button", { class: "text-btn btn-primary doc-save", type: "button", disabled: true }, "저장");
   const toolBtn = (iconName, label, run, key = "") => h("button", { class: "icon-btn", type: "button", "aria-label": label, title: key ? `${label} (${key})` : label, onClick: run }, icon(iconName));
   const prevBtn = toolBtn("chevron-left", "선택한 페이지를 앞으로", () => move(sel, sel - 1), "Alt+←");
   const nextBtn = toolBtn("chevron-right", "선택한 페이지를 뒤로", () => move(sel, sel + 1), "Alt+→");
@@ -1634,10 +1634,10 @@ function openDocEditor(id) {
       saveBtn,
       h("button", { class: "icon-btn", type: "button", "aria-label": "닫기", onClick: close }, icon("x"))),
     h("div", { class: "pe-tools" },
-      info, prevBtn, nextBtn, rotBtn, delBtn, resetBtn,
+      h("span", { class: "pe-group" }, info, prevBtn, nextBtn, rotBtn, delBtn, resetBtn),
       h("span", { class: "spacer" }),
-      toolBtn("zoom-out", "축소", () => zoomStep(-1)), zoomLabel, toolBtn("zoom-in", "확대", () => zoomStep(1)),
-      h("button", { class: "text-btn quiet", type: "button", title: "폭 맞춤", onClick: () => setZoom(1) }, "맞춤")),
+      h("span", { class: "pe-group" }, toolBtn("zoom-out", "축소", () => zoomStep(-1)), zoomLabel, toolBtn("zoom-in", "확대", () => zoomStep(1)),
+      h("button", { class: "text-btn quiet", type: "button", title: "폭 맞춤", onClick: () => setZoom(1) }, "맞춤"))),
     stampNote,
     h("div", { class: "pe-body" }, list, view)));
   wireDialog(dialog);
@@ -1696,7 +1696,7 @@ function noteEl(task) {
     magnet,
     text,
     extra?.button, // pinned to the card's right edge on the first line, however the text wraps
-    photoMark(task),
+    h("div", { class: "note-meta" }, photoMark(task), extra?.dots), // photos + who's on it, under the text (never steals its width)
     commentsEl(task),
     h("div", { class: "note-tools" },
       h("button", { class: "tool is-done", type: "button", "aria-label": `“${task.text}” 완료`, onClick: (e) => complete(task, e.currentTarget) }, icon("check")),
@@ -1842,7 +1842,7 @@ function personLines(task) {
     }));
   panel.hidden = !openLines.has(task.id);
 
-  return { button: discloseButton(task, panel, dots, "담당자별 입력", "input"), panel };
+  return { button: discloseButton(task, panel, dots, "담당자별 입력", "input"), panel, dots };
 }
 
 /** The chevron beside a shared-strip card: opens `panel`; the `dots` summary shows only while it is closed. */
@@ -1864,7 +1864,7 @@ function discloseButton(task, panel, dots, label, focusSelector) {
     }
   });
   dots.hidden = openLines.has(task.id);
-  return h("span", { class: "disclose-wrap" }, dots, button);
+  return h("span", { class: "disclose-wrap" }, button); // the dots live in the card's meta row (noteEl)
 }
 
 /** 정기 업무 / 경매장: the chevron opens the four people (by their header names); each toggles as an assignee. */
@@ -1888,7 +1888,7 @@ function assigneePicker(task) {
       return row;
     }));
   panel.hidden = !openLines.has(task.id);
-  return { button: discloseButton(task, panel, dots, "담당자 지정", ".assign-row"), panel };
+  return { button: discloseButton(task, panel, dots, "담당자 지정", ".assign-row"), panel, dots };
 }
 
 // When typing ends, draw whatever arrived from teammates in the meantime.
@@ -2236,8 +2236,7 @@ function render() {
     document.getElementById(`${id}-head`).replaceChildren(
       h("header", { class: "common-head" },
         avatar(meta.cls, meta.short),
-        h("h2", { id: `${id}-title` }, meta.name),
-        h("p", {}, meta.sub),
+        h("div", { class: "head-title" }, h("h2", { id: `${id}-title` }, meta.name), h("p", {}, meta.sub)),
         count,
         h("button", { class: "icon-btn add", type: "button", "aria-label": meta.add, onClick: () => startEdit(id, null) }, icon("plus"))));
     document.getElementById(`${id}-drop`).replaceChildren(dropZone(id, "wrap"));
@@ -2439,8 +2438,9 @@ function renderContacts() {
   const section = document.getElementById("contacts");
   section.classList.toggle("is-folded", !open);
   const head = h("header", { class: "common-head" },
-    h("h2", { id: "contacts-title" }, "연락처"),
-    h("p", {}, contacts.length ? `${contacts.length}곳` : "업체명 · 이름 · 연락처 · 차량번호 · 직무 메모"),
+    h("span", { class: "avatar", "aria-hidden": "true" }, "연"),
+    h("div", { class: "head-title" }, h("h2", { id: "contacts-title" }, "연락처"),
+      h("p", {}, contacts.length ? `${contacts.length}곳 · 업체·이름·연락처·차량번호` : "업체명 · 이름 · 연락처 · 차량번호 · 직무 메모")),
     open ? h("button", { class: "icon-btn add", type: "button", "aria-label": "연락처 추가", onClick: (e) => { e.stopPropagation(); openContactEditor("new"); } }, icon("plus")) : null,
     h("button", { class: "icon-btn fold", type: "button", "aria-expanded": String(open), "aria-controls": "contacts-body", "aria-label": open ? "연락처 접기" : "연락처 펼치기", onClick: (e) => { e.stopPropagation(); if (open) { contactEditing = null; categoryPanel = false; } setContactsOpen(!open); } }, icon("chevron-down")));
   head.addEventListener("click", () => { if (open) { contactEditing = null; categoryPanel = false; } setContactsOpen(!open); });
@@ -2730,7 +2730,7 @@ function stamp() {
     h("span", { class: "wd-long" }, `${wd}요일`), h("span", { class: "wd-short" }, `(${wd})`));
 }
 
-document.getElementById("stamp").addEventListener("click", () => openCalendar({ people: activePeople(state), today: todayIso() }));
+document.getElementById("stamp").addEventListener("click", () => openCalendar({ people: state.people, today: todayIso() })); // every shift member by name, also people whose lane was removed
 document.getElementById("albumBtn").prepend(icon("album", 18));
 document.getElementById("albumBtn").addEventListener("click", () => openAlbum());
 initThemeToggle(document.getElementById("themeBtn"));

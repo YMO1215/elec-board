@@ -6,7 +6,7 @@ import { initThemeToggle } from "./theme.js";
 import { openCalendar } from "./calendar.js";
 import { EASE, animateClose, reduced, replay, toggleHeight, wireDialog } from "./motion.js";
 import {
-  COMMON, MAX_PHOTOS, MAX_TEXT, REGULAR, STORAGE_KEY, addCategory, addContact, addPhoto, addTask, formatPhone, removeCategory, removeContact, renameCategory, updateContact, load, moveTask, newId, owners, parse, removeTask, renamePerson, setAssignee, movePerson,
+  AUCTION, COMMON, MAX_PHOTOS, MAX_TEXT, REGULAR, STORAGE_KEY, addCategory, addContact, addPhoto, addTask, formatPhone, removeCategory, removeContact, renameCategory, updateContact, load, moveTask, newId, owners, parse, removeTask, renamePerson, setAssignee, movePerson,
   activeOf, addComment, doneOf, emptyTrash, purgeTrash, removeComment, restoreFromTrash, restoreTask, save, setNote,
   DONE_FOLDER_DAYS, PHOTO_MONTHS, doneFolderCutoff, doneFolderDaysLeft, dropPhotos, expiredPhotos, photoCutoff, photoUrlsOf,
   TRASH_DAYS, removePhoto, trashCutoff, trashDaysLeft, trashOf, trashTask, updateTask,
@@ -140,14 +140,17 @@ function todayIso() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-// The two halves of the shared strip: 공통 업무 (left) and 정기 업무 (right).
+// The shared strip, left to right: 공통 업무, 정기 업무, 경매장.
 const SHARED = {
   [COMMON]: { cls: "pc", name: "공통 업무", sub: "모두의 일", hint: "함께 할 일을 여기로 끌어 놓으세요", add: "공통 업무 추가", short: "공통" },
   [REGULAR]: { cls: "pr", name: "정기 업무", sub: "반복되는 일", hint: "정기적으로 할 일을 여기로 끌어 놓으세요", add: "정기 업무 추가", short: "정기" },
+  [AUCTION]: { cls: "pa", name: "경매장", sub: "현장 업무", hint: "경매장 일을 여기로 끌어 놓으세요", add: "경매장 업무 추가", short: "경" },
 };
+const SHARED_IDS = [COMMON, REGULAR, AUCTION];
+const PICKS_ASSIGNEES = new Set([REGULAR, AUCTION]); // these cards name the people in charge (공통 has one input line per person)
 
 function sharedTargets() {
-  return [COMMON, REGULAR].map((id) => ({ id, cls: SHARED[id].cls, name: SHARED[id].name }));
+  return SHARED_IDS.map((id) => ({ id, cls: SHARED[id].cls, name: SHARED[id].name }));
 }
 
 function ownerName(owner) {
@@ -500,9 +503,10 @@ function folderEl(task) {
   return photos.length ? swipeToDelete(details, task) : details; // nothing to delete -> no swipe
 }
 
-/** One card per person / 공통 in their own colour, holding that owner's folders. (정기 업무 has no folders.) */
+/** One card per person / 공통 / 경매장 in their own colour, holding that owner's folders. (정기 업무 has no folders.) */
 function ownerCards(tasks) {
-  const groups = [...state.people.map((p) => ({ cls: p.id, name: p.name, id: p.id })), { cls: SHARED[COMMON].cls, name: SHARED[COMMON].name, id: COMMON }];
+  const groups = [...state.people.map((p) => ({ cls: p.id, name: p.name, id: p.id })),
+    ...[COMMON, AUCTION].map((id) => ({ cls: SHARED[id].cls, name: SHARED[id].name, id }))];
   return groups
     .map((g) => ({ g, rows: tasks.filter((t) => t.owner === g.id) }))
     .filter(({ rows }) => rows.length)
@@ -1590,7 +1594,7 @@ function noteEl(task) {
   });
   magnet.addEventListener("pointerdown", (e) => beginDrag(e, task.id));
   magnet.addEventListener("keydown", (e) => keyMove(e, task));
-  const extra = task.owner === REGULAR ? assigneePicker(task) : SHARED[task.owner] ? personLines(task) : null; // 공통: one input line per person · 정기: pick the people in charge
+  const extra = PICKS_ASSIGNEES.has(task.owner) ? assigneePicker(task) : SHARED[task.owner] ? personLines(task) : null; // 공통: one input line per person · 정기·경매장: pick the people in charge
   const nComments = (task.comments ?? []).length;
   return h("article", { class: `note ${cls}`, dataset: { id: task.id } },
     magnet,
@@ -1766,7 +1770,7 @@ function discloseButton(task, panel, dots, label, focusSelector) {
   return h("span", { class: "disclose-wrap" }, dots, button);
 }
 
-/** 정기 업무: the chevron opens the four people (by their header names); each toggles as an assignee. */
+/** 정기 업무 / 경매장: the chevron opens the four people (by their header names); each toggles as an assignee. */
 function assigneePicker(task) {
   const panelId = `lines-${task.id}`;
   const chosen = () => state.tasks.find((t) => t.id === task.id)?.assignees ?? [];
@@ -1834,13 +1838,14 @@ let firstPaint = true;
 const TWILIGHT_OWNER = "p4";
 
 const TWILIGHT_KEY = "magnet-board:twilight";
-let twilightDay = null; // { day, dawn, dusk } fetched for that day (kept in storage so a reload does not refetch)
+let twilightDay = null; // { day, dawn, dusk, sunrise, sunset } fetched for that day (kept in storage so a reload does not refetch)
 let twilightAsked = "";
 
 function twilightToday() {
   const day = todayIso();
   if (twilightDay?.day !== day) {
-    try { const c = JSON.parse(storage.getItem(TWILIGHT_KEY)); if (c?.day === day) twilightDay = c; } catch { /* no cache */ }
+    // a cache written before 일출·일몰 were added has no sunrise: fetch again rather than show half the line
+    try { const c = JSON.parse(storage.getItem(TWILIGHT_KEY)); if (c?.day === day && c.sunrise) twilightDay = c; } catch { /* no cache */ }
   }
   if (twilightDay?.day === day) return twilightDay;
   if (twilightAsked !== day) { // once per day (retried after a failure on the next date roll / reload)
@@ -1855,11 +1860,14 @@ function twilightToday() {
   return null;
 }
 
+/** Two aligned rows: 시민박명 dawn ~ dusk, then 일출 / 일몰. */
 function twilightEl() {
   const t = twilightToday() ?? twilightText(todayIso()); // computed value shows until (or if never) the fetched one arrives
-  return h("div", { class: "twilight", role: "listitem", title: `${SITE.name} 기준 시민박명 (태양 고도 -6°)` },
+  return h("div", { class: "twilight", role: "listitem", title: `${SITE.name} 기준 · 시민박명 = 태양 고도 -6° · 일출·일몰 = 해의 윗부분이 지평선에 닿는 때` },
     h("span", { class: "twilight-label" }, "시민박명"),
-    h("span", { class: "twilight-time" }, t ? `${t.dawn} ~ ${t.dusk}` : "—"));
+    h("span", { class: "twilight-time" }, t ? `${t.dawn} ~ ${t.dusk}` : "—"),
+    h("span", { class: "twilight-label" }, "일출·일몰"),
+    h("span", { class: "twilight-time is-sun" }, t?.sunrise ? `${t.sunrise} ~ ${t.sunset}` : "—"));
 }
 
 function dropZone(owner, layout) {
@@ -2098,7 +2106,7 @@ function render() {
     return lane;
   }));
 
-  for (const id of [COMMON, REGULAR]) {
+  for (const id of SHARED_IDS) {
     const meta = SHARED[id];
     const n = activeOf(state, id).length;
     const count = h("span", { class: "count" }, String(n));
@@ -2592,7 +2600,10 @@ function beginLaneDrag(e, id) {
 
 function stamp() {
   const d = new Date();
-  document.getElementById("stampText").textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEKDAYS[d.getDay()]}요일`;
+  const wd = WEEKDAYS[d.getDay()];
+  // "목요일" normally, "(목)" on the narrowest phones (css picks one) so the date stays on one line
+  document.getElementById("stampText").replaceChildren(`${d.getMonth() + 1}월 ${d.getDate()}일 `,
+    h("span", { class: "wd-long" }, `${wd}요일`), h("span", { class: "wd-short" }, `(${wd})`));
 }
 
 document.getElementById("stamp").addEventListener("click", () => openCalendar({ people: state.people, today: todayIso() }));

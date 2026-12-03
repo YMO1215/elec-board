@@ -31,6 +31,7 @@
   --p4: #ff9500;
   --pc: #5856d6;
   --pr: #30b0c7;
+  --pa: #a2845e; /* 경매장: system brown — far from every person colour */
 
   /* liquid glass (top bar, toast) */
   --glass: rgba(245, 245, 247, 0.72);
@@ -75,6 +76,7 @@
   --p4: #ff9f0a;
   --pc: #5e5ce6;
   --pr: #40c8e0;
+  --pa: #ac8e68;
   --glass: rgba(28, 28, 30, 0.72);
   --glass-highlight: rgba(255, 255, 255, 0.14);
   --hud: rgba(58, 58, 60, 0.86);
@@ -105,6 +107,7 @@
     --p4: #ff9f0a;
     --pc: #5e5ce6;
     --pr: #40c8e0;
+    --pa: #ac8e68;
     --glass: rgba(28, 28, 30, 0.72);
     --glass-highlight: rgba(255, 255, 255, 0.14);
     --hud: rgba(58, 58, 60, 0.86);
@@ -141,6 +144,7 @@ button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer
 .p4 { --c: var(--p4); }
 .common, .pc { --c: var(--pc); }
 .regular, .pr { --c: var(--pr); }
+.auction, .pa { --c: var(--pa); }
 
 /* ---------------------------------------------------------------- avatar */
 
@@ -274,9 +278,17 @@ button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer
 /* Space above and below the date equals the space between cards. */
 .hero { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--gap); }
 .hero-tools { display: flex; flex: none; align-items: center; gap: 8px; } /* PDF + 사진첩 side by side on the right */
-.hero .album-btn.theme-btn { width: 36px; padding: 0; justify-content: center; } /* icon only; aria-label keeps the name */
-@media (max-width: 380px) { .hero .album-btn > span { display: none; } .hero .album-btn { padding: 0 9px; } } /* very narrow phones: icons only (aria-label keeps the name) */
 .hero .album-btn { display: inline-flex; flex: none; align-items: center; gap: 6px; width: auto; height: 36px; padding: 0 12px; font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.hero .album-btn.theme-btn { width: 36px; padding: 0; justify-content: center; } /* icon only; aria-label keeps the name */
+/* phones: PDF / 사진첩 drop their words and become icon squares like the theme button (aria-label keeps the
+   name), so the date keeps one line */
+@media (max-width: 620px) {
+  .hero-tools { gap: 6px; }
+  .hero .album-btn { width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .hero .album-btn.theme-btn { width: 40px; }
+  .hero .album-btn > span { display: none; }
+  .hero .album-btn .icon { width: 20px; height: 20px; }
+}
 .date-btn {
   position: relative;
   display: inline-flex;
@@ -292,10 +304,20 @@ button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer
   line-height: 34px;
   font-weight: 700;
   letter-spacing: -0.03em;
+  white-space: nowrap; /* "12월 3일 목요일" never breaks in the middle */
+  min-width: 0;
   transition: background-color 0.2s var(--ease);
 }
 .date-btn::before { content: ""; position: absolute; inset: -5px 0; } /* keeps a 44px touch target */
-.date-btn .chev { color: var(--tertiary-label); }
+.date-btn .chev { flex: none; color: var(--tertiary-label); }
+.date-btn .wd-short { display: none; }
+@media (max-width: 380px) { /* narrow phones (iPhone SE / mini): short weekday, slightly smaller date and buttons */
+  .date-btn .wd-long { display: none; }
+  .date-btn .wd-short { display: inline; }
+  .date-btn .chev { width: 16px; height: 16px; }
+  .hero .album-btn, .hero .album-btn.theme-btn { width: 36px; height: 36px; }
+  .hero-tools { gap: 4px; }
+}
 .date-btn:hover { background: var(--fill); }
 
 /* ---------------------------------------------------------------- lanes: one neutral surface for all */
@@ -618,20 +640,27 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; user-select: none; }
 .lane-ghost.is-snapping { transition: transform var(--snap) var(--ease), box-shadow var(--snap) var(--ease); box-shadow: none; }
 .placeholder.lane-ph { border-radius: var(--r-lane); }
 
-/* 시민박명 line on top of 이강현's list: informational, not a task */
+/* 시민박명 + 일출·일몰 on top of 이강현's list: informational, not a task.
+   Label | time in two aligned rows; side by side in one row when the lane is wide enough. */
 .twilight {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
-  gap: 2px 8px;
+  gap: 2px 10px;
   padding: 10px 12px;
   border-radius: var(--r-card);
   border: 0.5px dashed var(--separator);
   color: var(--secondary-label);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 20px;
 }
-.twilight-time { color: var(--label); font-size: 17px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.twilight-label { white-space: nowrap; }
+.twilight-time { color: var(--label); font-size: 17px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.twilight-time.is-sun { color: var(--secondary-label); font-weight: 500; }
+@container (min-width: 520px) {
+  .twilight { grid-template-columns: auto auto auto minmax(0, 1fr); column-gap: 10px; }
+  .twilight-label:nth-of-type(3) { margin-left: 8px; }
+}
 
 /* editor */
 .note.is-editing { background: var(--secondary-background); }
@@ -975,6 +1004,14 @@ dialog.cal.doc-editor { width: min(1200px, calc(100vw - 20px)); height: calc(100
   overflow-wrap: anywhere;
 }
 .comment-time { color: var(--tertiary-label); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* narrow columns (phones, and the four PC lanes): the time sits under its comment instead of beside it, so the
+   words get the whole width (beside it, "경매장 히터 19:00 ON~ 08:00 OFF" broke after every few words) */
+@container (max-width: 400px) {
+  .comment { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+  .comment-text { grid-column: 1; grid-row: 1; }
+  .comment-time { grid-column: 1; grid-row: 2; font-size: 11px; line-height: 14px; }
+  .comment-del { grid-column: 2; grid-row: 1 / span 2; }
+}
 .comment-del {
   position: relative;
   align-self: center;
@@ -1041,9 +1078,11 @@ dialog.cal.doc-editor { width: min(1200px, calc(100vw - 20px)); height: calc(100
 
 /* ---------------------------------------------------------------- common strip */
 
-/* the strip is two half-width cards: 공통 업무 (left) + 정기 업무 (right) */
-.shared { margin-top: var(--gap); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+/* the strip is three cards side by side on PC: 공통 업무 | 정기 업무 | 경매장
+   (tablet: 공통 + 정기 on one row, 경매장 full width under them · phone: one column) */
+.shared { margin-top: var(--gap); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
 .common {
+  container-type: inline-size; /* comment rows adapt to the card's own width, like in the lanes */
   min-width: 0;
   padding: 16px 12px 12px;
   border-radius: var(--r-lane);
@@ -1054,7 +1093,7 @@ dialog.cal.doc-editor { width: min(1200px, calc(100vw - 20px)); height: calc(100
 .common-head p { margin: 0; flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--secondary-label); }
 .common .drop {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr); /* a third of the page: one card per row reads better than two cramped ones */
   align-content: start;
   align-items: start; /* an opened card grows on its own instead of stretching its neighbours */
   gap: 8px;
@@ -1404,7 +1443,9 @@ dialog.is-closing::backdrop { animation: fade-out 0.22s var(--ease) forwards; }
 @media (max-width: 960px) {
   .lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lane { min-height: 240px; }
-  .common .drop { grid-template-columns: minmax(0, 1fr); }
+  .shared { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shared .auction { grid-column: 1 / -1; }
+  .auction .drop { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .done-view { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 620px) {
@@ -1415,11 +1456,16 @@ dialog.is-closing::backdrop { animation: fade-out 0.22s var(--ease) forwards; }
   .lane.is-collapsed .drop { display: none; }
   .lane.is-collapsed .lane-head { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
   .shared { grid-template-columns: minmax(0, 1fr); }
+  .auction .drop { grid-template-columns: minmax(0, 1fr); }
   .date-btn { font-size: 24px; line-height: 30px; }
   .date-btn::before { inset: -7px 0; }
   dialog.sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; }
   dialog.sheet[open] { animation: sheet-up 0.42s var(--ease); }
   dialog.sheet.is-closing { animation: sheet-down 0.26s var(--ease) forwards; }
+}
+@media (max-width: 380px) {
+  .date-btn { gap: 4px; font-size: 22px; line-height: 28px; } /* after the 620px rule so it wins */
+  .date-btn::before { inset: -8px 0; }
 }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes sheet-down { to { transform: translateY(100%); } }

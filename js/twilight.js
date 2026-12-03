@@ -1,10 +1,11 @@
-// 시민박명 (civil twilight): the sun is 6° below the horizon. Pure functions, unit tested.
+// 시민박명 (civil twilight): the sun is 6° below the horizon; 일출·일몰: its upper edge touches the horizon. Pure functions, unit tested.
 // NOAA solar-position formulas — no network, no key, so the time is recomputed for whatever day it is.
 
 // 서울특별시 노들로 674 (approximate coordinates — a few hundred metres move the time by well under a minute).
 export const SITE = { name: "노들로 674", lat: 37.52, lon: 126.96 };
 export const KST_HOURS = 9;
 const CIVIL_ZENITH = 96; // 90° + 6°
+const SUN_ZENITH = 90.833; // 34' refraction + 16' solar radius: the standard sunrise/sunset definition
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const deg = (r) => (r * 180) / Math.PI;
@@ -34,14 +35,26 @@ function sunAt(iso, lon) {
   return { decl, eqTime };
 }
 
-/** Minutes after local midnight (KST) of civil dawn and dusk on `iso` (YYYY-MM-DD), or null at latitudes with no twilight. */
-export function civilTwilight(iso, { lat, lon } = SITE, tz = KST_HOURS) {
+/** Minutes after local midnight when the sun's centre crosses `zenith` in the morning and evening, or null if it never does. */
+function crossings(iso, { lat, lon }, tz, zenith) {
   const { decl, eqTime } = sunAt(iso, lon);
-  const cosHa = (Math.cos(rad(CIVIL_ZENITH)) - Math.sin(rad(lat)) * Math.sin(rad(decl))) / (Math.cos(rad(lat)) * Math.cos(rad(decl)));
+  const cosHa = (Math.cos(rad(zenith)) - Math.sin(rad(lat)) * Math.sin(rad(decl))) / (Math.cos(rad(lat)) * Math.cos(rad(decl)));
   if (cosHa < -1 || cosHa > 1) return null;
   const halfDay = 4 * deg(Math.acos(cosHa)); // minutes
   const noon = 720 - 4 * lon - eqTime + tz * 60; // solar noon, local clock minutes
-  return { dawn: noon - halfDay, dusk: noon + halfDay };
+  return [noon - halfDay, noon + halfDay];
+}
+
+/** Minutes after local midnight (KST) of civil dawn and dusk on `iso` (YYYY-MM-DD), or null at latitudes with no twilight. */
+export function civilTwilight(iso, site = SITE, tz = KST_HOURS) {
+  const c = crossings(iso, site, tz, CIVIL_ZENITH);
+  return c && { dawn: c[0], dusk: c[1] };
+}
+
+/** Minutes after local midnight (KST) of sunrise and sunset on `iso`, or null on polar day / night. */
+export function sunTimes(iso, site = SITE, tz = KST_HOURS) {
+  const c = crossings(iso, site, tz, SUN_ZENITH);
+  return c && { sunrise: c[0], sunset: c[1] };
 }
 
 /** "06:12" — minutes after midnight, rounded to the nearest minute. */
@@ -50,10 +63,12 @@ export function clock(minutes) {
   return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** { dawn: "06:12", dusk: "18:34" } for a date, or null. */
+/** { dawn: "06:12", dusk: "18:34", sunrise: "06:39", sunset: "18:07" } for a date, or null. */
 export function twilightText(iso, site = SITE) {
   const t = civilTwilight(iso, site);
-  return t ? { dawn: clock(t.dawn), dusk: clock(t.dusk) } : null;
+  const s = sunTimes(iso, site);
+  if (!t) return null;
+  return { dawn: clock(t.dawn), dusk: clock(t.dusk), ...(s ? { sunrise: clock(s.sunrise), sunset: clock(s.sunset) } : {}) };
 }
 
 const API = "https://api.sunrise-sunset.org/json";
@@ -66,17 +81,17 @@ function kstMinutes(utcIso) {
   return k.getUTCHours() * 60 + k.getUTCMinutes() + k.getUTCSeconds() / 60;
 }
 
-/** Fetch the day's civil twilight from api.sunrise-sunset.org -> { dawn: "06:12", dusk: "18:23" }, or null on any failure. */
+/** Fetch the day's civil twilight + sunrise/sunset from api.sunrise-sunset.org
+ *  -> { dawn: "06:12", dusk: "18:23", sunrise: "06:39", sunset: "17:56" }, or null on any failure. */
 export async function fetchTwilight(iso, site = SITE, fetchFn = globalThis.fetch) {
   try {
     const res = await fetchFn(`${API}?lat=${site.lat}&lng=${site.lon}&date=${iso}&formatted=0`);
     if (!res.ok) return null;
     const body = await res.json();
     const r = body?.results;
-    const dawn = kstMinutes(r?.civil_twilight_begin);
-    const dusk = kstMinutes(r?.civil_twilight_end);
-    if (body?.status !== "OK" || dawn === null || dusk === null) return null;
-    return { dawn: clock(dawn), dusk: clock(dusk) };
+    const [dawn, dusk, sunrise, sunset] = [r?.civil_twilight_begin, r?.civil_twilight_end, r?.sunrise, r?.sunset].map(kstMinutes);
+    if (body?.status !== "OK" || [dawn, dusk, sunrise, sunset].includes(null)) return null;
+    return { dawn: clock(dawn), dusk: clock(dusk), sunrise: clock(sunrise), sunset: clock(sunset) };
   } catch {
     return null;
   }

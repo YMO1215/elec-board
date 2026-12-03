@@ -79,8 +79,11 @@ test("stored data is parsed defensively", () => {
 });
 
 test("정기 업무 is a lane of its own next to the common one", async () => {
-  const { REGULAR, activeOf, owners } = await import("../js/store.js");
-  assert.deepEqual(owners(initialState()).slice(-2), [COMMON, REGULAR]);
+  const { AUCTION, REGULAR, activeOf, owners } = await import("../js/store.js");
+  assert.deepEqual(owners(initialState()).slice(-3), [COMMON, REGULAR, AUCTION]);
+  // 경매장 cards survive a save/load round trip (the server runs the same parse)
+  const a = addTask(initialState(), AUCTION, "경매장 히터 점검", "au1");
+  assert.deepEqual(activeOf(parse(JSON.stringify(a)), AUCTION).map((t) => t.id), ["au1"]);
   let s = addTask(initialState(), REGULAR, "월간 점검", "r1");
   s = addTask(s, COMMON, "공통", "c1");
   assert.deepEqual(activeOf(s, REGULAR).map((t) => t.id), ["r1"]);

@@ -3,7 +3,8 @@
 
 export const STORAGE_KEY = "magnet-board:v1";
 export const COMMON = "common";
-export const REGULAR = "regular"; // 정기 업무 — the right half of the shared strip
+export const REGULAR = "regular"; // 정기 업무 — the middle of the shared strip
+export const AUCTION = "auction"; // 경매장 — the right end of the shared strip
 export const MAX_TEXT = 200;
 
 const DEFAULT_PEOPLE = [
@@ -18,7 +19,7 @@ export function initialState() {
 }
 
 export function owners(state) {
-  return [...state.people.map((p) => p.id), COMMON, REGULAR];
+  return [...state.people.map((p) => p.id), COMMON, REGULAR, AUCTION];
 }
 
 export function tasksOf(state, owner) {
@@ -541,7 +542,7 @@ export function parse(raw) {
       const base = reordered ? DEFAULT_PEOPLE.find((d) => d.id === p.id) : DEFAULT_PEOPLE[i];
       return { id: base.id, name: cleanText(p?.name).slice(0, 20) || base.name };
     });
-    const valid = new Set([...people.map((p) => p.id), COMMON, REGULAR]);
+    const valid = new Set([...people.map((p) => p.id), COMMON, REGULAR, AUCTION]);
     const tasks = data.tasks
       .filter((t) => t && typeof t.id === "string" && valid.has(t.owner) && cleanText(t.text))
       .map((t) => ({

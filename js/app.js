@@ -28,7 +28,8 @@ import { SITE, fetchTwilight, twilightText } from "./twilight.js";
 import { renderAuctionMap } from "./auctionview.js";
 import { renderJournal } from "./journalview.js";
 import { fetchUsage, formatBytes, usageEl } from "./usage.js";
-import { ensureLogin, openAccount, showLogin } from "./account.js";
+import { ensureLogin, logout, openAccount, renewSession, showLogin } from "./account.js";
+import { watchIdle } from "./idle.js";
 
 // Login first: nothing of the board — not even this browser's cached copy — is drawn before the server knows who
 // this is. null = no shared storage / offline: the app runs on this device only, as before logins existed.
@@ -145,16 +146,39 @@ function showStatus({ mode, pending, detail }) {
 // The session ended while the board was open (password changed on another device, account deleted, 30 days idle):
 // the login card comes up over the board and the changes still waiting in the queue are sent once signed in again.
 let relogging = false;
-function relogin() {
+function relogin(message = "로그인이 만료됐어요. 다시 로그인하면 이어서 저장돼요.") {
   if (relogging) return;
   relogging = true;
-  showLogin({ message: "로그인이 만료됐어요. 다시 로그인하면 이어서 저장돼요." }).then((user) => {
+  stopIdle();
+  for (const d of document.querySelectorAll("dialog[open]")) d.close(); // sheets sit above the login card otherwise
+  const before = me?.id;
+  showLogin({ message }).then((user) => {
     relogging = false;
+    if (before && user.id !== before) { location.reload(); return; } // someone else: start clean with their lanes
     me = user;
     paintAccountButton();
+    startIdle();
+    render();
     if (sync.mode === "shared") { sync.flush(); sync.poll(); } else connect();
   });
 }
+
+// 최고 관리자: signed out after me.idleMin minutes without use (the server's cookie runs out at the same time).
+let stopIdle = () => {};
+function startIdle() {
+  stopIdle();
+  stopIdle = () => {};
+  if (!me?.idleMin) return;
+  stopIdle = watchIdle({
+    idleMs: me.idleMin * 60_000,
+    renew: renewSession,
+    onIdle: async () => {
+      await logout();
+      relogin(`${me.idleMin}분 동안 사용하지 않아 자동 로그아웃됐어요. 다시 로그인하세요.`);
+    },
+  });
+}
+startIdle();
 
 function paintAccountButton() {
   const btn = document.getElementById("acctBtn");
@@ -171,7 +195,7 @@ document.getElementById("acctBtn").addEventListener("click", () => {
     people: () => state.people, // 칸 관리 + 보이는 칸
     removePerson: (id) => commit((s) => removePerson(s, id, new Date().toISOString())),
     restorePerson: (id) => commit((s) => restorePerson(s, id)),
-    onChange: (user) => { me = user; paintAccountButton(); render(); },
+    onChange: (user) => { const wasIdle = me?.idleMin; me = user; paintAccountButton(); if (wasIdle !== me.idleMin) startIdle(); render(); },
     onLogout: () => {
       // this browser's copy of the board goes with the session
       try { storage.removeItem(STORAGE_KEY); } catch { /* private mode */ }

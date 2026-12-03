@@ -68,6 +68,12 @@ export function showLogin({ message = "" } = {}) {
   });
 }
 
+/** Renew the session cookie while the board is in use. Resolves false when the session has already ended. */
+export async function renewSession() {
+  const r = await api("me", { method: "GET" }); // throws offline: the caller tries again later
+  return r.status !== 401;
+}
+
 export async function logout() {
   try { await api("logout"); } catch { /* the cookie goes anyway on the next 401 */ }
 }

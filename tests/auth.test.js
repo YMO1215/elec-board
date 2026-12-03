@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { COOKIE, KEY_AUTH, checkSession, handleAuth, hashPassword, loadAuth, parseCookies, readToken, resetSecretCache, verifyPassword } from "../lib/auth.js";
+import { ADMIN_IDLE_MIN, COOKIE, KEY_AUTH, checkSession, handleAuth, hashPassword, loadAuth, parseCookies, readToken, resetSecretCache, verifyPassword } from "../lib/auth.js";
 import { memoryStore } from "../lib/shared-board.js";
 
 const cookieOf = (out) => (out.setCookie ? `${COOKIE}=${parseCookies(out.setCookie.split(";")[0])[COOKIE]}` : "");
@@ -31,7 +31,7 @@ test("login sets an HttpOnly Secure session cookie; me works with it and refresh
   const store = memoryStore();
   const out = await login(store, "ADMIN ", "1234"); // case / spaces forgiven in the id
   assert.equal(out.status, 200);
-  assert.deepEqual(out.json.user, { id: out.json.user.id, username: "admin", name: "최고 관리자", admin: true, defaultPw: true, lanes: null, journal: true, journalGranted: false });
+  assert.deepEqual(out.json.user, { id: out.json.user.id, username: "admin", name: "최고 관리자", admin: true, defaultPw: true, lanes: null, journal: true, journalGranted: false, idleMin: 10 });
   assert.match(out.setCookie, /HttpOnly/);
   assert.match(out.setCookie, /Secure/);
   assert.match(out.setCookie, /SameSite=Lax/);
@@ -153,4 +153,34 @@ test("tokens expire", () => {
   const secret = "s";
   const t = `${Buffer.from(JSON.stringify({ u: "1", v: 1, exp: 1000 })).toString("base64url")}`;
   assert.equal(readToken(secret, `${t}.abc`), null);
+});
+
+test("최고 관리자: the session lasts 10 minutes and is renewed by me; members keep 30 days; old long admin cookies end", async () => {
+  resetSecretCache();
+  const store = memoryStore();
+  const t0 = Date.UTC(2026, 11, 4, 9, 0);
+  const at = (now, action, opts = {}) => handleAuth({ method: opts.method ?? "POST", query: { action }, body: opts.body ?? {}, cookie: opts.cookie ?? "" }, { store, secure: true, now });
+  const out = await at(t0, "login", { body: { username: "admin", password: "1234" } });
+  assert.match(out.setCookie, new RegExp(`Max-Age=${ADMIN_IDLE_MIN * 60};`));
+  let admin = cookieOf(out);
+  // used at 9 minutes: renewed for another 10
+  const renewed = await at(t0 + 9 * 60_000, "me", { method: "GET", cookie: admin });
+  assert.equal(renewed.status, 200);
+  admin = cookieOf(renewed);
+  assert.equal((await at(t0 + 18 * 60_000, "me", { method: "GET", cookie: admin })).status, 200);
+  // 10 minutes without use: gone, for full and cheap checks alike
+  const late = t0 + 18 * 60_000 + 10 * 60_000 + 1;
+  assert.equal((await at(late, "me", { method: "GET", cookie: admin })).status, 401);
+  assert.equal((await checkSession({ cookie: admin, deep: false }, { store, now: late })).ok, false);
+  // a member keeps the 30-day session
+  await at(t0, "add", { cookie: cookieOf(out), body: { username: "kim", name: "김", password: "kim1" } });
+  const kim = await at(t0, "login", { body: { username: "kim", password: "kim1" } });
+  assert.match(kim.setCookie, /Max-Age=2592000;/);
+  assert.equal(kim.json.user.idleMin, null);
+  assert.equal((await at(t0 + 5 * 86400_000, "me", { method: "GET", cookie: cookieOf(kim) })).status, 200);
+  // made 최고 관리자 later: the long cookie no longer passes the full check
+  const doc = JSON.parse(await store.get(KEY_AUTH));
+  doc.users.find((u) => u.username === "kim").admin = true;
+  await store.set(KEY_AUTH, JSON.stringify(doc));
+  assert.equal((await at(t0 + 60_000, "me", { method: "GET", cookie: cookieOf(kim) })).status, 401);
 });

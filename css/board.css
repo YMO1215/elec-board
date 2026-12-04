@@ -1905,10 +1905,15 @@ iframe.jn-print { position: fixed; right: 0; bottom: 0; width: 0; height: 0; bor
 .pt-bank { min-width: 0; padding: 8px; border-radius: var(--r-card); background: var(--card-surface); border: 0.5px solid var(--separator); }
 .pt-row { background: var(--secondary-background); }
 @media (max-width: 680px) {
-  /* left bank, then right bank: one column, rows keep 번호 | 중도매인 | 이름표·기둥 on one line */
-  .pt-banks { grid-template-columns: minmax(0, 1fr); }
-  .pt-row { grid-template-columns: 2em 4.2em minmax(0, 1fr); row-gap: 0; padding: 2px 8px; }
-  .pt-label { grid-column: auto; }
+  /* 좌 | 우 stay side by side on phones (one look at both banks): each bank is narrow, so 번호 + 중도매인 share the
+     first line and 이름표·기둥 sit under them */
+  .pt-banks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .pt-bank { padding: 6px; }
+  .pt-row { grid-template-columns: 1.7em minmax(0, 1fr); column-gap: 4px; row-gap: 0; min-height: 0; padding: 3px 5px; }
+  .pt-no { font-size: 12px; }
+  .pt-who { min-height: 26px; padding: 0 6px; font-size: 14px; }
+  .pt-label { grid-column: 2; font-size: 11px; line-height: 14px; }
+  .pt-label i { margin-left: 3px; }
   .map-legend { justify-content: flex-start; }
   .map-howto { margin-left: 0; }
 }

@@ -16,6 +16,24 @@ const ZOOM_STEP = 1.45;
 
 const norm = (s) => String(s ?? "").trim().toUpperCase().replace(/[\s\-_]/g, "");
 
+const VIEW_KEY = "elecview.last";
+
+function loadView() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "{}");
+    return {
+      floor: typeof v.floor === "string" ? v.floor : "",
+      mode: v.mode === "power" ? "power" : v.mode === "light" ? "light" : "",
+    };
+  } catch {
+    return { floor: "", mode: "" };
+  }
+}
+
+function saveView(floor, mode) {
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ floor, mode })); } catch { /* private mode / quota */ }
+}
+
 let built = false;
 let indexData = null;
 const floorCache = new Map();
@@ -26,8 +44,10 @@ export function renderElecMap(section) {
   if (built) return;
   built = true;
 
-  let curFloor = "1F";
-  let curMode = "light"; // "light" | "power"
+  // Remember the last viewed floor / mode so a refresh returns to it.
+  const saved = loadView();
+  let curFloor = saved.floor || "1F";
+  let curMode = saved.mode || "light"; // "light" | "power"
   let curData = null;
   let selectedCkt = null;
   let selectedPanelId = "";
@@ -373,6 +393,7 @@ export function renderElecMap(section) {
   function switchMode(nextMode, focusCktId = null) {
     if (curMode === nextMode && !focusCktId) return;
     curMode = nextMode;
+    saveView(curFloor, curMode);
     selectedCkt = null;
     selectedUnlinked = null;
     panelFocus = false;
@@ -395,6 +416,7 @@ export function renderElecMap(section) {
     const seq = ++loadingSeq;
     curFloor = code;
     curMode = mode;
+    saveView(curFloor, curMode);
     selectedCkt = null;
     selectedUnlinked = null;
     panelFocus = false;
@@ -516,6 +538,8 @@ export function renderElecMap(section) {
       const res = await fetch(INDEX_URL);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       indexData = await res.json();
+      // A saved floor that no longer exists (data changed) falls back to 1F.
+      if (!indexData.floors.some((f) => f.code === curFloor)) curFloor = "1F";
       paintFloorBar();
       await loadFloor(curFloor, curMode);
     } catch (err) {

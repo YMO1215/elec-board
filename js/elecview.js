@@ -5,8 +5,9 @@ import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { CadFloorCanvas } from "./cadcanvas.js";
 
-const INDEX_URL = "assets/floors/index.json";
-const FLOOR_URL = (code) => `assets/floors/${code}.json`;
+const DATA_VER = "cad1";
+const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
+const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;
 const SPARE_RE = /^(SP|SPARE|예비)$/i;
 const ZOOM_STEP = 1.45;
 
@@ -221,8 +222,11 @@ export function renderElecMap(section) {
     if (!curData) return;
     const md = curData[curMode];
     const modeTxt = curMode === "light" ? "전등" : "전열";
-    const unlTxt = md.unlinkedFixtures ? ` (미연결 ${md.unlinkedFixtures}개 별도 표시)` : "";
-    result.textContent = `${curData.name} ${modeTxt} · 회로 ${md.circuits.length}개 · 연결 기구 ${md.linkedFixtures.toLocaleString("ko-KR")}/${md.fixtures.toLocaleString("ko-KR")}개${unlTxt}`;
+    const linked = Number(md.linkedFixtures ?? md.fixtures ?? 0);
+    const total = Number(md.fixtures ?? 0);
+    const unl = Number(md.unlinkedFixtures ?? 0);
+    const unlTxt = unl ? ` (미연결 ${unl.toLocaleString("ko-KR")}개 별도 표시)` : "";
+    result.textContent = `${curData.name} ${modeTxt} · 회로 ${md.circuits.length}개 · 연결 기구 ${linked.toLocaleString("ko-KR")}/${total.toLocaleString("ko-KR")}개${unlTxt}`;
   }
 
   function clearSelection() {
@@ -391,14 +395,18 @@ export function renderElecMap(section) {
     try {
       let data = floorCache.get(code);
       if (!data) {
-        const res = await fetch(FLOOR_URL(code), { cache: "force-cache" });
+        let res = await fetch(FLOOR_URL(code));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         data = await res.json();
+        if (!data.blocks) {
+          res = await fetch(FLOOR_URL(code), { cache: "reload" });
+          if (res.ok) data = await res.json();
+        }
         floorCache.set(code, data);
       }
       let archData = archCache.get(code);
       if (!archData && data.arch) {
-        const aRes = await fetch(data.arch, { cache: "force-cache" });
+        const aRes = await fetch(`${data.arch}?v=${DATA_VER}`);
         if (aRes.ok) {
           archData = await aRes.json();
           archCache.set(code, archData);
@@ -496,7 +504,7 @@ export function renderElecMap(section) {
 
   (async () => {
     try {
-      const res = await fetch(INDEX_URL, { cache: "force-cache" });
+      const res = await fetch(INDEX_URL);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       indexData = await res.json();
       paintFloorBar();

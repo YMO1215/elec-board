@@ -419,15 +419,30 @@ def compute_bounds(arch_segs, elec_pts):
 
 
 CKT_RE = re.compile(
-    r"^(?:L|LE|R|RE|P|PE|E|CL|EL|SL|PL|PR|HTP)[A-Z0-9]{0,3}[-]?\d{1,3}[a-z]?$"
+    r"^(?:L[A-H]|LE[A-H]|R[A-H]|RE[A-H]|P[A-H]|PE[A-H]|L\d|R\d|PL|PR|HTP)[-]?[0-9]{1,3}[a-z]?$"
 )
+IGNORE_CKT_RE = re.compile(r"^(?:PS\d+|M-\d+|W-\d+|L\d{2,}|E\d+|C\d+|P\d+|A\d+|S\d+)$", re.I)
 PANEL_TEXT_RE = re.compile(r"^(?:LN|LE|EL|L|CL|EP|LP|TP|OF)-[B0-9][A-Z0-9\-]*$", re.I)
+
+# Strict whitelist of genuine electrical conduit/wire layers (excludes Type callout boxes,
+# E-TEXT/TEXT leader boxes, ETC/FITTING/SPIDER/HYUN/0/0.BASE/DH-C-LINE-2/INT-DP/TRAY junk!)
+WIRE_LAYER_LIGHT_RE = re.compile(
+    r"^(?:wire|e-wire|t-wire|line-n|line-e|전등|-\s*전등|-\s*조경등|rc-light)$",
+    re.I,
+)
+WIRE_LAYER_POWER_RE = re.compile(
+    r"^(?:wire|e-wire|t-wire|line-n|line-e|전열|-\s*전열|elec)$",
+    re.I,
+)
+EMERG_LAYER_RE = re.compile(r"(?:line-e|e-wire|pnl-e|eesym|비상)", re.I)
+SKIP_INS_LAYER_RE = re.compile(r"(?:^type$|wallfan|a-dim|시공치수|ps$|lcp|냉동|접지반|defpoints|room-box|면적|^0$)", re.I)
 
 
 def extract_elec(dxf_path, ox, oy, mode, bounds):
     doc = ezdxf.readfile(dxf_path, encoding="cp949")
     msp = doc.modelspace()
     bx0, bx1, by0, by1 = bounds
+    wire_re = WIRE_LAYER_LIGHT_RE if mode == "light" else WIRE_LAYER_POWER_RE
 
     def in_b(x, y):
         return bx0 <= x <= bx1 and by0 <= y <= by1
@@ -440,49 +455,54 @@ def extract_elec(dxf_path, ox, oy, mode, bounds):
 
     for e in msp:
         t = e.dxftype()
-        layer = dec(e.dxf.layer).upper()
-        is_emerg = ("LINE-E" in layer or "E-WIRE" in layer or "PNL-E" in layer or "EESYM" in layer or "비상" in layer)
+        layer = dec(e.dxf.layer).strip()
+        is_emerg = bool(EMERG_LAYER_RE.search(layer))
 
-        if t == "LINE":
-            x1, y1 = e.dxf.start.x + ox, e.dxf.start.y + oy
-            x2, y2 = e.dxf.end.x + ox, e.dxf.end.y + oy
-            if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 60000:
-                wires.append((x1, y1, x2, y2, is_emerg))
-        elif t == "LWPOLYLINE":
-            pts = list(e.get_points())
-            if len(pts) < 2:
+        if t in ("LINE", "LWPOLYLINE", "SPLINE", "ARC"):
+            if not wire_re.match(layer):
                 continue
-            for i in range(len(pts) - 1):
-                x1, y1 = pts[i][0] + ox, pts[i][1] + oy
-                x2, y2 = pts[i + 1][0] + ox, pts[i + 1][1] + oy
-                if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 60000:
+            if t == "LINE":
+                x1, y1 = e.dxf.start.x + ox, e.dxf.start.y + oy
+                x2, y2 = e.dxf.end.x + ox, e.dxf.end.y + oy
+                if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
                     wires.append((x1, y1, x2, y2, is_emerg))
-        elif t == "SPLINE":
-            try:
-                pts = list(e.flattening(400))
+            elif t == "LWPOLYLINE":
+                pts = list(e.get_points())
+                if len(pts) < 2:
+                    continue
                 for i in range(len(pts) - 1):
-                    x1, y1 = pts[i].x + ox, pts[i].y + oy
-                    x2, y2 = pts[i + 1].x + ox, pts[i + 1].y + oy
-                    if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 60000:
+                    x1, y1 = pts[i][0] + ox, pts[i][1] + oy
+                    x2, y2 = pts[i + 1][0] + ox, pts[i + 1][1] + oy
+                    if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
                         wires.append((x1, y1, x2, y2, is_emerg))
-            except Exception:
-                pass
-        elif t == "ARC":
-            cx, cy = e.dxf.center.x + ox, e.dxf.center.y + oy
-            r = e.dxf.radius
-            if in_b(cx, cy) and r < 25000:
-                a1 = math.radians(e.dxf.start_angle)
-                a2 = math.radians(e.dxf.end_angle)
-                if a2 <= a1:
-                    a2 += 2 * math.pi
-                steps = max(4, min(14, int((a2 - a1) * 5)))
-                px0, py0 = cx + r * math.cos(a1), cy + r * math.sin(a1)
-                for s in range(1, steps + 1):
-                    ang = a1 + (a2 - a1) * s / steps
-                    px1, py1 = cx + r * math.cos(ang), cy + r * math.sin(ang)
-                    wires.append((px0, py0, px1, py1, is_emerg))
-                    px0, py0 = px1, py1
+            elif t == "SPLINE":
+                try:
+                    pts = list(e.flattening(400))
+                    for i in range(len(pts) - 1):
+                        x1, y1 = pts[i].x + ox, pts[i].y + oy
+                        x2, y2 = pts[i + 1].x + ox, pts[i + 1].y + oy
+                        if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
+                            wires.append((x1, y1, x2, y2, is_emerg))
+                except Exception:
+                    pass
+            elif t == "ARC":
+                cx, cy = e.dxf.center.x + ox, e.dxf.center.y + oy
+                r = e.dxf.radius
+                if in_b(cx, cy) and r < 18000:
+                    a1 = math.radians(e.dxf.start_angle)
+                    a2 = math.radians(e.dxf.end_angle)
+                    if a2 <= a1:
+                        a2 += 2 * math.pi
+                    steps = max(4, min(14, int((a2 - a1) * 5)))
+                    px0, py0 = cx + r * math.cos(a1), cy + r * math.sin(a1)
+                    for s in range(1, steps + 1):
+                        ang = a1 + (a2 - a1) * s / steps
+                        px1, py1 = cx + r * math.cos(ang), cy + r * math.sin(ang)
+                        wires.append((px0, py0, px1, py1, is_emerg))
+                        px0, py0 = px1, py1
         elif t == "INSERT":
+            if SKIP_INS_LAYER_RE.search(layer):
+                continue
             bn = dec(e.dxf.name)
             bl = bn.lower()
             if bl.startswith("xr") or bl in SKIP_BLOCKS or bl.startswith("a$c"):
@@ -511,14 +531,12 @@ def extract_elec(dxf_path, ox, oy, mode, bounds):
             s = dec(raw)
             if not s or len(s) > 35:
                 continue
-            # Check panel name
             if PANEL_TEXT_RE.match(s):
                 panel_pts.append((px, py, s.upper()))
-            # Check circuit label (also extract from "(PS09:LH1~2,...)"? Keep direct clean circuit labels first)
-            if CKT_RE.match(s) and not PANEL_TEXT_RE.match(s):
-                ckt_texts.append((px, py, s))
-            elif re.match(r"^(?:L|R)\d+-\d+$", s):
-                # Sub-panel circuits like L1-1, R2-1
+                continue
+            if IGNORE_CKT_RE.match(s):
+                continue
+            if CKT_RE.match(s) or re.match(r"^(?:L|R)\d{1,2}-\d{1,2}$", s):
                 ckt_texts.append((px, py, s))
 
     return wires, fixtures, ckt_texts, panel_pts, ldb_pts
@@ -609,17 +627,17 @@ def cluster_fixtures_to_circuits(wires, fixtures, ckt_texts):
     return ckt_groups
 
 
-def render_floor_webp(out_path, arch_segs, wires, fixtures, ldb_pts, bounds, mode, target_w=2048):
+def render_floor_webp(out_path, arch_segs, wires, fixtures, ldb_pts, bounds, mode, target_w=2800):
     bx0, bx1, by0, by1 = bounds
     span_x = max(1.0, bx1 - bx0)
     span_y = max(1.0, by1 - by0)
     w = target_w
-    h = max(420, int(round(w * span_y / span_x)))
+    h = max(560, int(round(w * span_y / span_x)))
 
-    # Supersample 2x for crisp anti-aliased CAD lines, then downscale with LANCZOS
+    # Supersample 2x for crisp anti-aliased CAD lines when zoomed 4x-6x
     ss = 2
     W, H = w * ss, h * ss
-    img = Image.new("RGB", (W, H), (247, 249, 252))
+    img = Image.new("RGB", (W, H), (248, 250, 252))
     draw = ImageDraw.Draw(img)
 
     def to_px(x, y):
@@ -628,15 +646,15 @@ def render_floor_webp(out_path, arch_segs, wires, fixtures, ldb_pts, bounds, mod
         return (px, py)
 
     # 1. Architectural lines (quiet slate)
-    arch_col = (196, 207, 222)
+    arch_col = (200, 211, 224)
     for x1, y1, x2, y2 in arch_segs:
         if (bx0 <= x1 <= bx1 and by0 <= y1 <= by1) or (bx0 <= x2 <= bx1 and by0 <= y2 <= by1):
             draw.line([to_px(x1, y1), to_px(x2, y2)], fill=arch_col, width=1)
 
-    # 2. Electrical wiring
+    # 2. Pure electrical wiring (clean, no callout boxes or landscape lines)
     for x1, y1, x2, y2, is_em in wires:
         if mode == "light":
-            col = (232, 85, 108) if is_em else (76, 134, 240)
+            col = (232, 85, 108) if is_em else (82, 138, 240)
         else:
             col = (234, 118, 42) if is_em else (20, 162, 146)
         draw.line([to_px(x1, y1), to_px(x2, y2)], fill=col, width=2)
@@ -646,28 +664,28 @@ def render_floor_webp(out_path, arch_segs, wires, fixtures, ldb_pts, bounds, mod
         px, py = to_px(fx, fy)
         if mode == "light":
             if fk == "emerg":
-                r = 5
+                r = 6
                 draw.rectangle([px - r, py - r, px + r, py + r], fill=(225, 29, 72), outline=(255, 255, 255), width=1)
             elif "100w" in bl:
-                r = 6
+                r = 7
                 draw.ellipse([px - r, py - r, px + r, py + r], fill=(29, 78, 216), outline=(255, 255, 255), width=1)
             else:
-                r = 4
+                r = 5
                 draw.ellipse([px - r, py - r, px + r, py + r], fill=(37, 99, 235), outline=(255, 255, 255), width=1)
         else:
-            r = 5
+            r = 6
             if bl == "jb":
-                draw.ellipse([px - 3, py - 3, px + 3, py + 3], fill=(15, 118, 110))
+                draw.ellipse([px - 4, py - 4, px + 4, py + 4], fill=(15, 118, 110))
             else:
                 draw.rectangle([px - r, py - r, px + r, py + r], fill=(13, 148, 136), outline=(255, 255, 255), width=1)
 
     # 4. Panel symbols (ldb)
     for lx, ly in ldb_pts:
         px, py = to_px(lx, ly)
-        draw.rectangle([px - 7, py - 5, px + 7, py + 5], fill=(94, 106, 210), outline=(255, 255, 255), width=2)
+        draw.rectangle([px - 9, py - 6, px + 9, py + 6], fill=(94, 106, 210), outline=(255, 255, 255), width=2)
 
     img = img.resize((w, h), Image.Resampling.LANCZOS)
-    img.save(out_path, "WEBP", quality=82, method=4)
+    img.save(out_path, "WEBP", quality=84, method=4)
     return w, h
 
 
@@ -731,9 +749,19 @@ def main():
             circuits_out = []
             for ckt_id, grp in sorted(ckt_groups.items()):
                 info = match_circuit(code, ckt_id, mode, by_fl_ckt, by_ckt, panels)
-                # Label anchor = average of its label positions (or first label)
-                lx = sum(p[0] for p in grp["labels"]) / len(grp["labels"])
-                ly = sum(p[1] for p in grp["labels"]) / len(grp["labels"])
+                # Drop stray unmatched CAD text that has neither a panel breaker nor any nearby fixtures
+                if not info and not grp["fixtures"]:
+                    continue
+                # Anchor circuit badge at the actual fixture closest to the fixture centroid
+                # (prevents 10 homerun labels from piling up on top of each other next to the panel!)
+                if grp["fixtures"]:
+                    mx = sum(f[0] for f in grp["fixtures"]) / len(grp["fixtures"])
+                    my = sum(f[1] for f in grp["fixtures"]) / len(grp["fixtures"])
+                    anchor = min(grp["fixtures"], key=lambda f: (f[0] - mx) ** 2 + (f[1] - my) ** 2)
+                    lx, ly = anchor[0], anchor[1]
+                else:
+                    lx = sum(p[0] for p in grp["labels"]) / len(grp["labels"])
+                    ly = sum(p[1] for p in grp["labels"]) / len(grp["labels"])
                 cx, cy = pct(lx, ly, bounds)
 
                 # Fixture points & summary

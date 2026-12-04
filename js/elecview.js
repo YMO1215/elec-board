@@ -1,15 +1,15 @@
 // 전등·전열 도면 tab: per-floor lighting (전등) and power (전열) floor plans extracted from the
-// 05. 전기 CAD drawings. Tapping any fixture, circuit tag, or panel highlights the connected
-// fixtures and feeding panel on the drawing, shows the exact floor/panel/breaker card, and
-// syncs with the 좌|우 분전반 차단기표 underneath (mirroring the 경매장 tab UX).
+// 05. 전기 CAD drawings. Supports pointer-anchored wheel zoom, two-finger pinch zoom, 2D drag pan,
+// collision-free progressive circuit labels, fixture tap lookup, and synced 좌|우 분전반 차단기표.
 import { h } from "./dom.js";
+import { icon } from "./icons.js";
 
 const INDEX_URL = "assets/floors/index.json";
 const FLOOR_URL = (code) => `assets/floors/${code}.json`;
 const SPARE_RE = /^(SP|SPARE|예비)$/i;
-const MAP_WIDTH_PC = 1560;
-const MAP_WIDTH_MOB = 980;
-const mapTargetWidth = (boxW) => Math.max(boxW || 0, matchMedia("(max-width: 680px)").matches ? MAP_WIDTH_MOB : MAP_WIDTH_PC);
+
+const MAX_SCALE = 6;
+const ZOOM_STEP = 1.4;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 function svgEl(tag, attrs = {}) {
@@ -18,13 +18,19 @@ function svgEl(tag, attrs = {}) {
   return el;
 }
 
+function wheelFactor(e, pageHeight = 800) {
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageHeight : 1;
+  const dy = Math.max(-300, Math.min(300, e.deltaY * unit));
+  return Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002));
+}
+
 const norm = (s) => String(s ?? "").trim().toUpperCase().replace(/[\s\-_]/g, "");
 
 let built = false;
 let indexData = null;
 const floorCache = new Map();
 
-/** Builds the 전등·전열 도면 tab once; later calls only refresh canvas width. */
+/** Builds the 전등·전열 도면 tab once; later calls refresh the fitted viewport box. */
 export function renderElecMap(section) {
   if (built) return;
   built = true;
@@ -32,17 +38,18 @@ export function renderElecMap(section) {
   let curFloor = "1F";
   let curMode = "light"; // "light" | "power"
   let curData = null;
-  let selectedCkt = null; // circuit object from curData[curMode].circuits
+  let selectedCkt = null;
   let selectedPanelId = "";
-  let panelHighlight = false; // highlight panel's circuits on map only after user clicks a panel/circuit
+  let panelHighlight = false;
   let showSpare = false;
+  let showLabels = true;
+  let scale = 1; // 1 = whole drawing width fits the scroller box
   let loadingSeq = 0;
 
   // Header controls
   const modeLightBtn = h("button", { type: "button", class: "ef-mode-btn", "aria-pressed": "true", onClick: () => switchMode("light") }, "전등");
   const modePowerBtn = h("button", { type: "button", class: "ef-mode-btn", "aria-pressed": "false", onClick: () => switchMode("power") }, "전열");
   const modeBar = h("div", { class: "ef-modes", role: "group", "aria-label": "도면 종류" }, modeLightBtn, modePowerBtn);
-
   const floorBar = h("div", { class: "ef-floors", role: "group", "aria-label": "층 선택" });
 
   // Search + feedback + connected breaker card
@@ -56,13 +63,32 @@ export function renderElecMap(section) {
   const chips = h("div", { class: "map-chips ef-chips", hidden: true });
   const infoCard = h("div", { class: "map-breakers ef-info", hidden: true });
 
-  // Floor plan canvas + horizontal pan scroller
+  // Zoom & label controls toolbar right above the map
+  const zoomOutBtn = h("button", { class: "icon-btn ef-zbtn", type: "button", "aria-label": "축소", title: "축소", onClick: () => zoomAt(scale / ZOOM_STEP) }, icon("zoom-out", 16));
+  const zoomPct = h("span", { class: "ef-zpct", "aria-live": "off" }, "100%");
+  const zoomInBtn = h("button", { class: "icon-btn ef-zbtn", type: "button", "aria-label": "확대", title: "확대", onClick: () => zoomAt(scale * ZOOM_STEP) }, icon("zoom-in", 16));
+  const zoomResetBtn = h("button", { class: "ef-pill-btn", type: "button", onClick: () => resetZoom() }, "전체맞춤");
+  const labelToggleBtn = h("button", {
+    class: "ef-pill-btn", type: "button", "aria-pressed": "true",
+    onClick: () => {
+      showLabels = !showLabels;
+      labelToggleBtn.setAttribute("aria-pressed", String(showLabels));
+      markersLayer.classList.toggle("is-labels-off", !showLabels);
+      if (showLabels) scheduleLayout();
+      paintVisHint();
+    },
+  }, "회로명");
+  const visHint = h("span", { class: "ef-vishint" }, "");
+  const controlsBar = h("div", { class: "ef-controls" },
+    h("div", { class: "ef-zoom-grp" }, zoomOutBtn, zoomPct, zoomInBtn, zoomResetBtn),
+    h("div", { class: "ef-ctrl-right" }, visHint, labelToggleBtn));
+
+  // Floor plan canvas + 2D scrollable zoom viewport
   const floorImg = h("img", { class: "map-floor", alt: "층별 전기 평면도", draggable: "false", decoding: "async" });
-  const overlaySvg = svgEl("svg", { class: "ef-svg", viewBox: "0 0 2048 541", "aria-hidden": "true" });
+  const overlaySvg = svgEl("svg", { class: "ef-svg", viewBox: "0 0 2800 739", "aria-hidden": "true" });
   const markersLayer = h("div", { class: "ef-markers" });
-  const canvas = h("div", { class: "map-canvas ef-canvas", style: `width: ${mapTargetWidth(0)}px` },
-    floorImg, overlaySvg, markersLayer);
-  const scroller = h("div", { class: "map-scroll", tabindex: "-1" }, canvas);
+  const canvas = h("div", { class: "map-canvas ef-canvas" }, floorImg, overlaySvg, markersLayer);
+  const scroller = h("div", { class: "map-scroll ef-scroll", tabindex: "-1" }, canvas);
 
   const legend = h("p", { class: "map-legend ef-legend" });
   const panelTable = h("section", { class: "panel-table", "aria-label": "분전반 차단기표" });
@@ -76,27 +102,91 @@ export function renderElecMap(section) {
       modeBar),
     floorBar,
     h("div", { class: "map-find" }, input, result, chips, infoCard),
+    controlsBar,
     scroller,
     legend,
     panelTable);
 
-  // Mouse click-and-drag horizontal panning (identical to 경매장)
+  // ---- Zoom & 2D Pan Engine (mouse wheel + 2D drag + two-finger pinch + double-click)
+  const baseWidth = () => Math.max(scroller.clientWidth || 360, 320);
+
+  let layoutRaf = 0;
+  function scheduleLayout() {
+    if (layoutRaf) return;
+    layoutRaf = requestAnimationFrame(() => {
+      layoutRaf = 0;
+      layoutLabels();
+    });
+  }
+
+  function updateBoxHeight() {
+    if (!curData) return;
+    const md = curData[curMode];
+    const bw = baseWidth();
+    const fitH = Math.round(bw * (md.h / md.w));
+    const isMob = matchMedia("(max-width: 680px)").matches;
+    const minH = isMob ? 290 : 340;
+    const maxH = isMob ? Math.min(430, Math.round(innerHeight * 0.5)) : Math.min(540, Math.round(innerHeight * 0.56));
+    scroller.style.height = `${Math.max(minH, Math.min(maxH, Math.round(fitH * 1.25)))}px`;
+  }
+
+  function setScale(next) {
+    scale = Math.max(1, Math.min(MAX_SCALE, next));
+    const w = Math.round(baseWidth() * scale);
+    canvas.style.width = `${w}px`;
+    zoomPct.textContent = `${Math.round(scale * 100)}%`;
+    zoomOutBtn.disabled = scale <= 1.001;
+    zoomInBtn.disabled = scale >= MAX_SCALE - 0.001;
+    zoomResetBtn.disabled = scale <= 1.001;
+    scheduleLayout();
+    return w;
+  }
+
+  function zoomAt(next, px = scroller.clientWidth / 2, py = scroller.clientHeight / 2) {
+    const w0 = canvas.offsetWidth || baseWidth();
+    const h0 = canvas.offsetHeight || 1;
+    const u = (scroller.scrollLeft + px) / w0;
+    const v = Math.max(0, Math.min(1, (scroller.scrollTop + py - canvas.offsetTop) / h0));
+    const w1 = setScale(next);
+    const md = curData?.[curMode];
+    const h1 = md ? w1 * (md.h / md.w) : h0 * (w1 / w0);
+    scroller.scrollLeft = Math.max(0, u * w1 - px);
+    scroller.scrollTop = Math.max(0, v * h1 - py);
+  }
+
+  function resetZoom() {
+    setScale(1);
+    scroller.scrollTo({ left: 0, top: 0, behavior: "smooth" });
+  }
+
+  // PC: mouse wheel / trackpad pinch zooms around cursor
+  scroller.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = scroller.getBoundingClientRect();
+    zoomAt(scale * wheelFactor(e, innerHeight), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  // PC: 2D mouse drag-to-pan
   let drag = null;
   let draggedAt = 0;
   scroller.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "mouse" || e.button !== 0) return;
     if (e.target.closest("button")) return;
-    drag = { id: e.pointerId, x0: e.clientX, sl0: scroller.scrollLeft, moved: false };
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, sl0: scroller.scrollLeft, st0: scroller.scrollTop, moved: false };
   });
   scroller.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x0;
-    if (!drag.moved && Math.abs(dx) > 4) {
+    const dy = e.clientY - drag.y0;
+    if (!drag.moved && Math.hypot(dx, dy) > 4) {
       drag.moved = true;
       scroller.setPointerCapture(e.pointerId);
       scroller.classList.add("is-panning");
     }
-    if (drag.moved) scroller.scrollLeft = drag.sl0 - dx;
+    if (drag.moved) {
+      scroller.scrollLeft = drag.sl0 - dx;
+      scroller.scrollTop = drag.st0 - dy;
+    }
   });
   const endDrag = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -110,9 +200,57 @@ export function renderElecMap(section) {
   scroller.addEventListener("pointerup", endDrag);
   scroller.addEventListener("pointercancel", endDrag);
 
-  // Clicking directly on a fixture dot on the floor plan finds the nearest circuit!
+  // Double-click on empty drawing area toggles 1x <-> 2.8x zoom at pointer
+  canvas.addEventListener("dblclick", (e) => {
+    if (e.target.closest("button")) return;
+    const r = scroller.getBoundingClientRect();
+    zoomAt(scale < 1.8 ? 2.8 : 1, e.clientX - r.left, e.clientY - r.top);
+  });
+
+  // Mobile: two-finger pinch zoom anchored between the fingers (one finger pans natively)
+  let pinch = null;
+  let pinchEnded = 0;
+  const fingerInfo = (e) => {
+    const [a, b] = e.touches;
+    const r = scroller.getBoundingClientRect();
+    return {
+      d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+      x: (a.clientX + b.clientX) / 2 - r.left,
+      y: (a.clientY + b.clientY) / 2 - r.top,
+    };
+  };
+  scroller.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 2) return;
+    const f = fingerInfo(e);
+    const w = canvas.offsetWidth || baseWidth();
+    const h0 = canvas.offsetHeight || 1;
+    pinch = {
+      d0: f.d, s0: scale,
+      u: (scroller.scrollLeft + f.x) / w,
+      v: Math.max(0, Math.min(1, (scroller.scrollTop + f.y - canvas.offsetTop) / h0)),
+    };
+  }, { passive: true });
+  scroller.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const f = fingerInfo(e);
+    const w1 = setScale(pinch.s0 * (f.d / pinch.d0));
+    const md = curData?.[curMode];
+    const h1 = md ? w1 * (md.h / md.w) : canvas.offsetHeight || 1;
+    scroller.scrollLeft = Math.max(0, pinch.u * w1 - f.x);
+    scroller.scrollTop = Math.max(0, pinch.v * h1 - f.y);
+  }, { passive: false });
+  const endPinch = (e) => { if (pinch && e.touches.length < 2) { pinch = null; pinchEnded = Date.now(); } };
+  scroller.addEventListener("touchend", endPinch);
+  scroller.addEventListener("touchcancel", endPinch);
+  scroller.addEventListener("gesturestart", (e) => e.preventDefault());
   canvas.addEventListener("click", (e) => {
-    if (Date.now() - draggedAt < 250) return;
+    if (Date.now() - pinchEnded < 350) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+
+  // Clicking directly on any fixture dot on the drawing selects its circuit
+  canvas.addEventListener("click", (e) => {
+    if (Date.now() - draggedAt < 250 || Date.now() - pinchEnded < 350) return;
     if (e.target.closest("button")) return;
     if (!curData) return;
     const rect = canvas.getBoundingClientRect();
@@ -120,28 +258,152 @@ export function renderElecMap(section) {
     const xPct = ((e.clientX - rect.left) / rect.width) * 100;
     const yPct = ((e.clientY - rect.top) / rect.height) * 100;
     const hit = findNearestCircuit(curData[curMode]?.circuits ?? [], xPct, yPct);
-    if (hit) selectCircuit(hit, { scrollMap: false, scrollCard: false });
+    if (hit) selectCircuit(hit, { scrollMap: false, autoZoom: false });
   });
 
   function findNearestCircuit(circuits, xPct, yPct) {
-    // Aspect-corrected search radius (~3.2% X or ~5% Y)
+    const md = curData?.[curMode];
+    const ar = md ? md.h / md.w : 0.3;
+    // Tighter hit radius when zoomed in, comfortable when zoomed out
+    const maxD = (3.0 / Math.sqrt(scale)) ** 2;
     let best = null;
-    let bestD = 12; // squared % distance threshold
+    let bestD = maxD;
     for (const c of circuits) {
-      const dl = (c.x - xPct) ** 2 + ((c.y - yPct) * 0.65) ** 2;
+      const dl = (c.x - xPct) ** 2 + ((c.y - yPct) * ar * 2.5) ** 2;
       if (dl < bestD) { bestD = dl; best = c; }
       for (const [fx, fy] of c.pts ?? []) {
-        const df = (fx - xPct) ** 2 + ((fy - yPct) * 0.65) ** 2;
+        const df = (fx - xPct) ** 2 + ((fy - yPct) * ar * 2.5) ** 2;
         if (df < bestD) { bestD = df; best = c; }
       }
     }
     return best;
   }
 
-  function centrePct(xPct, behavior = "smooth") {
-    const w = canvas.offsetWidth || mapTargetWidth(scroller.clientWidth);
+  function centrePct(xPct, yPct = 50, { ensureZoom = 0, behavior = "smooth" } = {}) {
+    if (ensureZoom && scale < ensureZoom) setScale(ensureZoom);
+    const w = canvas.offsetWidth || Math.round(baseWidth() * scale);
+    const md = curData?.[curMode];
+    const h0 = md ? w * (md.h / md.w) : canvas.offsetHeight || 1;
     const left = (xPct / 100) * w - scroller.clientWidth / 2;
-    scroller.scrollTo({ left: Math.max(0, left), behavior });
+    const top = (yPct / 100) * h0 - scroller.clientHeight / 2;
+    scroller.scrollTo({ left: Math.max(0, left), top: Math.max(0, top), behavior });
+  }
+
+  // ---- Collision-Free 2D Label Layout (zero overlap at every zoom level!)
+  let shownCktCount = 0;
+  let totalCktCount = 0;
+
+  function paintVisHint() {
+    if (!showLabels) {
+      visHint.textContent = "회로명 숨김 (기구 클릭 가능)";
+      return;
+    }
+    if (!totalCktCount) {
+      visHint.textContent = "";
+      return;
+    }
+    if (shownCktCount < totalCktCount) {
+      visHint.textContent = `회로 ${shownCktCount}/${totalCktCount} 표시 · 확대 시 전체 표시`;
+    } else {
+      visHint.textContent = `회로 ${totalCktCount}개 전체 표시`;
+    }
+  }
+
+  function layoutLabels() {
+    if (!curData) return;
+    const cw = canvas.offsetWidth;
+    const ch = canvas.offsetHeight;
+    if (!cw || !ch) return;
+
+    const placed = []; // [x0, y0, x1, y1] in canvas pixels
+    const padX = 5;
+    const padY = 4;
+
+    const overlaps = (x0, y0, x1, y1) => {
+      for (let i = 0; i < placed.length; i += 1) {
+        const b = placed[i];
+        if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return true;
+      }
+      return false;
+    };
+
+    const panelEls = [...markersLayer.querySelectorAll(".ef-panel")];
+    const cktEls = [...markersLayer.querySelectorAll(".ef-ckt")];
+    totalCktCount = cktEls.length;
+    shownCktCount = 0;
+
+    // 1) Selected circuit & hit panel ALWAYS placed first
+    const priorityEls = [];
+    for (const el of cktEls) if (el.classList.contains("is-found")) priorityEls.push(el);
+    for (const el of panelEls) if (el.classList.contains("is-hit")) priorityEls.push(el);
+
+    for (const el of priorityEls) {
+      el.classList.remove("is-crowded");
+      el.style.setProperty("--nx", "0px");
+      el.style.setProperty("--ny", "0px");
+      const cx = (Number(el.dataset.x) / 100) * cw;
+      const cy = (Number(el.dataset.y) / 100) * ch;
+      const bw = Math.max(26, el.offsetWidth || el.textContent.length * 6.5 + 10);
+      const bh = Math.max(15, el.offsetHeight || 16);
+      placed.push([cx - bw / 2 - padX, cy - bh / 2 - padY, cx + bw / 2 + padX, cy + bh / 2 + padY]);
+      if (el.classList.contains("ef-ckt")) shownCktCount += 1;
+    }
+
+    // 2) Panel badges (spread cleanly with local nudges)
+    const nudges = [[0, 0], [0, -16], [0, 16], [28, 0], [-28, 0]];
+    for (const el of panelEls) {
+      if (el.classList.contains("is-hit")) continue;
+      const cx = (Number(el.dataset.x) / 100) * cw;
+      const cy = (Number(el.dataset.y) / 100) * ch;
+      const bw = Math.max(34, el.textContent.length * 6.2 + 12);
+      const bh = 17;
+      let ok = false;
+      for (const [nx, ny] of nudges) {
+        const x0 = cx + nx - bw / 2 - padX;
+        const y0 = cy + ny - bh / 2 - padY;
+        const x1 = cx + nx + bw / 2 + padX;
+        const y1 = cy + ny + bh / 2 + padY;
+        if (!overlaps(x0, y0, x1, y1)) {
+          placed.push([x0, y0, x1, y1]);
+          el.style.setProperty("--nx", `${nx}px`);
+          el.style.setProperty("--ny", `${ny}px`);
+          el.classList.remove("is-crowded");
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) el.classList.add("is-crowded");
+    }
+
+    // 3) Circuit badges sorted by fixture count desc (major circuits first at low zoom, all appear on zoom-in)
+    const restCkts = cktEls.filter((el) => !el.classList.contains("is-found"));
+    restCkts.sort((a, b) => Number(b.dataset.n || 0) - Number(a.dataset.n || 0));
+
+    for (const el of restCkts) {
+      const cx = (Number(el.dataset.x) / 100) * cw;
+      const cy = (Number(el.dataset.y) / 100) * ch;
+      const bw = Math.max(24, el.textContent.length * 5.8 + 9);
+      const bh = 15;
+      let ok = false;
+      for (const [nx, ny] of nudges) {
+        const x0 = cx + nx - bw / 2 - padX;
+        const y0 = cy + ny - bh / 2 - padY;
+        const x1 = cx + nx + bw / 2 + padX;
+        const y1 = cy + ny + bh / 2 + padY;
+        if (!overlaps(x0, y0, x1, y1)) {
+          placed.push([x0, y0, x1, y1]);
+          el.style.setProperty("--nx", `${nx}px`);
+          el.style.setProperty("--ny", `${ny}px`);
+          el.classList.remove("is-crowded");
+          shownCktCount += 1;
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) el.classList.add("is-crowded");
+    }
+
+    paintVisHint();
   }
 
   function paintFloorBar() {
@@ -158,17 +420,20 @@ export function renderElecMap(section) {
   }
 
   function paintLegend() {
+    const howto = matchMedia("(pointer: coarse)").matches
+      ? "두 손가락 확대·축소 · 기구/회로 탭하여 차단기 확인"
+      : "마우스 휠 확대·축소 · 드래그 이동 · 기구/회로 클릭";
     if (curMode === "light") {
       legend.replaceChildren(
         h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-normal", "aria-hidden": "true" }), "일반전등"),
         h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-emerg", "aria-hidden": "true" }), "비상전등"),
         h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
-        h("span", { class: "map-howto" }, "기구·회로 클릭 → 판넬·차단기 확인 · 좌우로 밀기"));
+        h("span", { class: "map-howto" }, howto));
     } else {
       legend.replaceChildren(
         h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-power", "aria-hidden": "true" }), "전열·콘센트"),
         h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
-        h("span", { class: "map-howto" }, "기구·회로 클릭 → 판넬·차단기 확인 · 좌우로 밀기"));
+        h("span", { class: "map-howto" }, howto));
     }
   }
 
@@ -188,7 +453,7 @@ export function renderElecMap(section) {
         type: "button",
         class: `ef-panel${p.kind === "비상" ? " is-emerg" : ""}${panelHighlight && p.id === selectedPanelId ? " is-hit" : ""}`,
         style: `left:${p.x}%;top:${p.y}%`,
-        dataset: { panel: p.id },
+        dataset: { panel: p.id, x: String(p.x), y: String(p.y) },
         "aria-label": `분전반 ${p.name} (${p.loc})`,
         onClick: (e) => {
           e.stopPropagation();
@@ -203,18 +468,20 @@ export function renderElecMap(section) {
         type: "button",
         class: `ef-ckt ${kCls} ${modeCls}${hit ? " is-found" : ""}`,
         style: `left:${c.x}%;top:${c.y}%`,
-        dataset: { ckt: c.id },
+        dataset: { ckt: c.id, x: String(c.x), y: String(c.y), n: String(c.n || 0) },
         title: c.pName ? `${c.id} → ${c.pFloor} ${c.pName}${c.slot ? ` ${c.side} ${c.slot}번` : ""}` : c.id,
         "aria-label": `회로 ${c.id}${c.pName ? `, ${c.pFloor} ${c.pName}` : ""}`,
         onClick: (e) => {
           e.stopPropagation();
-          selectCircuit(c, { scrollMap: false, scrollCard: false });
+          selectCircuit(c, { scrollMap: false, autoZoom: false });
         },
       }, c.id);
     });
 
     markersLayer.replaceChildren(...panelNodes, ...cktNodes);
+    markersLayer.classList.toggle("is-labels-off", !showLabels);
     paintOverlay();
+    scheduleLayout();
   }
 
   function paintOverlay() {
@@ -233,9 +500,9 @@ export function renderElecMap(section) {
         }));
       }
       for (const [fx, fy] of selectedCkt.pts ?? []) {
-        overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 8, class: "ef-fx-hit" }));
+        overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 10, class: "ef-fx-hit" }));
       }
-      overlaySvg.append(svgEl("circle", { cx: sx(selectedCkt.x), cy: sy(selectedCkt.y), r: 12, class: "ef-ckt-ring" }));
+      overlaySvg.append(svgEl("circle", { cx: sx(selectedCkt.x), cy: sy(selectedCkt.y), r: 15, class: "ef-ckt-ring" }));
     } else if (panelHighlight && selectedPanelId) {
       const panelObj = curData.panels.find((p) => p.id === selectedPanelId);
       for (const c of md.circuits) {
@@ -247,7 +514,7 @@ export function renderElecMap(section) {
           }));
         }
         for (const [fx, fy] of c.pts ?? []) {
-          overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 6.5, class: "ef-fx-hit is-soft" }));
+          overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 8, class: "ef-fx-hit is-soft" }));
         }
       }
     }
@@ -282,8 +549,8 @@ export function renderElecMap(section) {
             class: "brk ef-brk-card", type: "button",
             "aria-label": hasBreaker ? `${c.pFloor} ${c.pName} ${breakerPos} 위치 보기` : `회로 ${c.id} 위치 보기`,
             onClick: () => {
-              if (panelObj && panelObj.x != null) centrePct(panelObj.x);
-              else centrePct(c.x);
+              if (panelObj && panelObj.x != null) centrePct(panelObj.x, panelObj.y, { ensureZoom: 2.2 });
+              else centrePct(c.x, c.y, { ensureZoom: 2.2 });
             },
           },
           h("span", { class: `brk-core${c.pKind === "비상" ? " is-emerg" : ""}` }, c.pFloor || curData.name),
@@ -295,7 +562,7 @@ export function renderElecMap(section) {
             [subParts.join(" · "), c.sum ? `연결 기구: ${c.sum}` : (c.n ? `연결 기구 ${c.n}개` : "")].filter(Boolean).join(" / "))))));
   }
 
-  function selectCircuit(c, { scrollMap = true, scrollCard = false } = {}) {
+  function selectCircuit(c, { scrollMap = true, autoZoom = true } = {}) {
     selectedCkt = c;
     panelHighlight = true;
     if (c.panel) selectedPanelId = c.panel;
@@ -303,7 +570,6 @@ export function renderElecMap(section) {
       ? `${curData.name} ${curMode === "light" ? "전등" : "전열"} · 회로 ${c.id} → ${c.pFloor} ${c.pName}${c.slot ? ` ${c.side} ${c.slot}번` : ""}`
       : `${curData.name} ${curMode === "light" ? "전등" : "전열"} · 회로 ${c.id}`;
     paintInfoCard();
-    // Update marker highlight classes without rebuilding the entire layer
     for (const el of markersLayer.querySelectorAll(".ef-ckt.is-found")) el.classList.remove("is-found");
     const cktEl = markersLayer.querySelector(`.ef-ckt[data-ckt="${CSS.escape(c.id)}"]`);
     if (cktEl) { void cktEl.offsetWidth; cktEl.classList.add("is-found"); }
@@ -313,13 +579,11 @@ export function renderElecMap(section) {
       if (pEl) { void pEl.offsetWidth; pEl.classList.add("is-hit"); }
     }
     paintOverlay();
+    scheduleLayout();
     paintTable(true);
     if (scrollMap) {
       scroller.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      centrePct(c.x);
-    }
-    if (scrollCard) {
-      infoCard.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      centrePct(c.x, c.y, { ensureZoom: autoZoom ? 2.4 : 0 });
     }
   }
 
@@ -337,8 +601,9 @@ export function renderElecMap(section) {
     const pEl = markersLayer.querySelector(`.ef-panel[data-panel="${CSS.escape(panelId)}"]`);
     if (pEl) { void pEl.offsetWidth; pEl.classList.add("is-hit"); }
     paintOverlay();
+    scheduleLayout();
     paintTable(false);
-    if (scrollMap && p && p.x != null) centrePct(p.x);
+    if (scrollMap && p && p.x != null) centrePct(p.x, p.y, { ensureZoom: 2.0 });
   }
 
   function paintTable(scrollActiveTab = false) {
@@ -353,7 +618,6 @@ export function renderElecMap(section) {
     const spareCnt = p.rows.filter((r) => SPARE_RE.test(r.ckt) || SPARE_RE.test(r.load)).length;
     const shown = p.rows.filter((r) => showSpare || !(SPARE_RE.test(r.ckt) || SPARE_RE.test(r.load)));
 
-    // Quick lookup of circuits on this floor (both light and power) so tapping a row jumps right to the drawing
     const lightByCkt = new Map(curData.light.circuits.map((c) => [norm(c.id), c]));
     const powerByCkt = new Map(curData.power.circuits.map((c) => [norm(c.id), c]));
 
@@ -373,11 +637,8 @@ export function renderElecMap(section) {
             class: "pt-who ef-pt-who", type: "button",
             "aria-label": `회로 ${r.ckt} 도면에서 찾기`,
             onClick: () => {
-              if (targetMode !== curMode) {
-                switchMode(targetMode, target.id);
-              } else {
-                selectCircuit(target, { scrollMap: true });
-              }
+              if (targetMode !== curMode) switchMode(targetMode, target.id);
+              else selectCircuit(target, { scrollMap: true, autoZoom: true });
             },
           }, r.ckt)
           : h("span", { class: `pt-note${isSpare ? " is-idle" : ""}` }, r.ckt || "—");
@@ -434,10 +695,13 @@ export function renderElecMap(section) {
     paintLegend();
     paintCanvas();
     paintInfoCard();
+    updateBoxHeight();
+    setScale(focusCktId ? Math.max(scale, 2.4) : 1);
     if (focusCktId && curData) {
       const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(focusCktId));
-      if (hit) { selectCircuit(hit, { scrollMap: true }); return; }
+      if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
     }
+    scroller.scrollTo({ left: 0, top: 0 });
     paintTable(false);
     if (curData) {
       const md = curData[curMode];
@@ -468,15 +732,12 @@ export function renderElecMap(section) {
       paintLegend();
       paintCanvas();
       paintInfoCard();
-      fit();
+      updateBoxHeight();
+      setScale(1);
+      scroller.scrollTo({ left: 0, top: 0 });
       if (focusCktId) {
         const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(focusCktId));
-        if (hit) { selectCircuit(hit, { scrollMap: true }); return; }
-      }
-      // Start scrolled cleanly onto the main building area (skip empty left margin on phones)
-      const firstCkt = curData[curMode].circuits[0];
-      if (firstCkt && scroller.clientWidth < canvas.offsetWidth) {
-        scroller.scrollLeft = Math.max(0, Math.round(canvas.offsetWidth * 0.14));
+        if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
       }
       paintTable(false);
       const md = curData[curMode];
@@ -487,7 +748,7 @@ export function renderElecMap(section) {
     }
   }
 
-  // Global cross-floor search (circuit ID, panel name, load description)
+  // Cross-floor search
   function runSearch(go = false) {
     const q = input.value.trim();
     if (!q || !indexData) {
@@ -499,7 +760,6 @@ export function renderElecMap(section) {
     const lq = q.toLowerCase();
     const hits = [];
     for (const row of indexData.search) {
-      // [floorCode, mode, cktId, panelName, panelFloor, side, slot, load]
       const [fl, md, ckt, pname, pfloor, side, slot, load] = row;
       const cNorm = norm(ckt);
       const pNorm = norm(pname);
@@ -530,10 +790,7 @@ export function renderElecMap(section) {
       const flName = indexData.floors.find((f) => f.code === t.fl)?.name ?? t.fl;
       const mLabel = t.md === "light" ? "전등" : "전열";
       const label = `${t.ckt}${t.pname ? ` · ${t.pname}` : ""} (${flName} ${mLabel})`;
-      return h("button", {
-        class: "chip", type: "button",
-        onClick: () => jumpTo(t),
-      }, label);
+      return h("button", { class: "chip", type: "button", onClick: () => jumpTo(t) }, label);
     }));
     if (go) jumpTo(top[0]);
   }
@@ -541,7 +798,7 @@ export function renderElecMap(section) {
   function jumpTo(t) {
     if (t.fl === curFloor && t.md === curMode && curData) {
       const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(t.ckt));
-      if (hit) { selectCircuit(hit, { scrollMap: true }); return; }
+      if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
     }
     loadFloor(t.fl, t.md, t.ckt);
   }
@@ -556,16 +813,16 @@ export function renderElecMap(section) {
 
   let fittedFor = -1;
   const fit = () => {
-    if (section.hidden) return;
-    const w = mapTargetWidth(scroller.clientWidth);
-    if (w === fittedFor) return;
-    fittedFor = w;
-    canvas.style.width = `${w}px`;
+    if (section.hidden || !curData) return;
+    const bw = baseWidth();
+    if (bw === fittedFor) return;
+    fittedFor = bw;
+    updateBoxHeight();
+    setScale(scale);
   };
   section.fit = fit;
   window.addEventListener("resize", fit);
 
-  // Boot: load global index then default 1F lighting floor plan
   (async () => {
     try {
       const res = await fetch(INDEX_URL, { cache: "force-cache" });

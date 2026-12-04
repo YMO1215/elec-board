@@ -155,22 +155,30 @@ export function openAccount(me, {
   }
 
   function adminSection() {
-    const box = h("section", { class: "acct-block" }, h("h3", {}, "계정 관리", h("span", {}, "최고 관리자")));
+    const head = h("div", { class: "acct-sec-head" },
+      h("h3", {}, "계정 관리", users ? h("span", { class: "count" }, String(users.length)) : null),
+      users && !adding
+        ? h("button", { class: "acct-add-btn", type: "button", onClick: () => { adding = true; paint(); } }, icon("plus", 14), "계정 추가")
+        : null);
+    const box = h("section", { class: "acct-block" }, head);
     if (!users) {
       box.append(h("p", { class: "acct-msg" }, "불러오는 중…"));
       api("users", { method: "GET" }).then((r) => { users = r.status === 200 ? r.json.users : []; paint(); });
       return box;
     }
+    if (adding) box.append(addForm());
     box.append(h("ul", { class: "acct-list" }, users.map((u) => h("li", { class: "acct-row" },
-      h("div", { class: "acct-who" }, h("b", {}, u.name), h("span", {}, u.username), u.admin ? h("i", { class: "acct-badge" }, "최고 관리자") : null),
+      h("div", { class: "acct-who" },
+        h("b", {}, u.name),
+        h("span", { class: "acct-uname mono" }, u.username),
+        u.admin ? h("i", { class: "acct-badge" }, "관리자") : null),
       h("div", { class: "acct-grid" }, ...lanePicker(u), ...journalSwitch(u), ...sessionPicker(u)),
       h("div", { class: "acct-actions" },
-        h("button", { class: "text-btn btn-chip", type: "button", onClick: () => changeId(u) }, "아이디 바꾸기"),
-        h("button", { class: "text-btn btn-chip", type: "button", onClick: () => rename(u) }, "이름 바꾸기"),
-        h("button", { class: "text-btn btn-chip", type: "button", onClick: () => resetPassword(u) }, "비밀번호 초기화"),
-        u.id !== me.id ? h("button", { class: "text-btn btn-chip", type: "button", onClick: () => update(u, { admin: !u.admin }, u.admin ? "일반 계정으로 바꿨어요" : "최고 관리자로 지정했어요") }, u.admin ? "관리자 해제" : "관리자 지정") : null,
-        u.id !== me.id ? h("button", { class: "text-btn btn-chip is-danger", type: "button", onClick: (e) => remove(u, e.currentTarget) }, "삭제") : null)))));
-    box.append(adding ? addForm() : h("button", { class: "text-btn btn-chip acct-add", type: "button", onClick: () => { adding = true; paint(); } }, icon("plus", 16), "계정 추가"));
+        h("button", { class: "acct-act", type: "button", onClick: () => changeId(u) }, "아이디"),
+        h("button", { class: "acct-act", type: "button", onClick: () => rename(u) }, "이름"),
+        h("button", { class: "acct-act", type: "button", onClick: () => resetPassword(u) }, "비번 초기화"),
+        u.id !== me.id ? h("button", { class: "acct-act", type: "button", onClick: () => update(u, { admin: !u.admin }, u.admin ? "일반 계정으로 바꿨어요" : "최고 관리자로 지정했어요") }, u.admin ? "관리자 해제" : "관리자 지정") : null,
+        u.id !== me.id ? h("button", { class: "acct-act is-danger", type: "button", onClick: (e) => remove(u, e.currentTarget) }, "삭제") : null)))));
     return [box, laneSection()];
   }
 
@@ -189,14 +197,12 @@ export function openAccount(me, {
         }, p.name);
       }),
       Array.isArray(u.lanes)
-        ? h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: () => set(null) }, "기본으로")
-        : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 모든 칸" : byName.length ? "기본: 이름이 같은 칸" : "기본: 모든 칸"))];
+        ? h("button", { class: "acct-link", type: "button", onClick: () => set(null) }, "기본")
+        : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 전체" : byName.length ? "기본: 본인" : "기본: 전체"))];
   }
 
   /**
-   * 로그인 유지 시간: how long this account stays signed in without being used. Unset = default (최고 관리자 10분,
-   * others 30일 — renewed whenever the app opens). A chosen time works like the 최고 관리자 rule: the app renews the
-   * session while in use and signs out after that long without use.
+   * 로그인 유지 시간: compact dropdown + optional custom input instead of 9 wrapping pill buttons.
    */
   function sessionPicker(u) {
     const cur = Number.isInteger(u.sessionMin) ? u.sessionMin : null;
@@ -209,27 +215,31 @@ export function openAccount(me, {
       if (!Number.isInteger(n) || n < 1 || n > MAX_SESSION_MIN) { toast(`1 ~ ${MAX_SESSION_MIN} 사이의 분 단위 숫자를 입력하세요.`); return; }
       set(n, minutesText(n));
     };
-    return [h("span", { class: "acct-lanes-label" }, "로그인 유지"), h("div", { class: "acct-lanes", role: "group", "aria-label": `${u.name}의 로그인 유지 시간` },
-      choices.map((m) => h("button", {
-        class: "acct-lane acct-opt", type: "button", "aria-pressed": String(cur === m), onClick: () => (cur === m ? null : set(m, minutesText(m))),
-      }, minutesText(m))),
-      h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: custom }, "직접 입력"),
-      cur !== null
-        ? h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: () => set(null, "기본") }, "기본으로")
-        : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 10분 안 쓰면 로그아웃" : "기본: 30일 (앱을 열 때마다 연장)"))];
+    const defLabel = u.admin ? "기본 (10분 미사용)" : "기본 (30일)";
+    const select = h("select", { class: "acct-select", "aria-label": `${u.name}의 로그인 유지 시간` },
+      h("option", { value: "", selected: cur === null }, defLabel),
+      ...choices.map((m) => h("option", { value: String(m), selected: cur === m }, minutesText(m))));
+    select.addEventListener("change", () => {
+      if (!select.value) { set(null, "기본"); return; }
+      const m = Number(select.value);
+      set(m, minutesText(m));
+    });
+    return [h("span", { class: "acct-lanes-label" }, "로그인 유지"), h("div", { class: "acct-lanes" },
+      select,
+      h("button", { class: "acct-link", type: "button", onClick: custom }, "직접 입력"))];
   }
 
   /** 검침일지 tab (PC only): always for a 최고 관리자, otherwise only when granted here. */
   function journalSwitch(u) {
     const label = h("span", { class: "acct-lanes-label" }, "검침일지");
-    if (u.admin) return [label, h("div", { class: "acct-lanes" }, h("span", { class: "acct-lanes-default" }, "최고 관리자는 항상 볼 수 있음 (PC에서)"))];
+    if (u.admin) return [label, h("div", { class: "acct-lanes" }, h("span", { class: "acct-lanes-default" }, "항상 허용 · PC"))];
     const on = Boolean(u.journalGranted);
     return [label, h("div", { class: "acct-lanes" },
       h("button", {
         class: "acct-lane acct-journal", type: "button", role: "switch", "aria-checked": String(on), "aria-pressed": String(on),
         onClick: () => update(u, { journal: !on }, on ? `${u.name}의 검침일지 권한을 거뒀어요` : `${u.name}에게 검침일지를 열었어요 — PC에서 앱을 다시 열면 탭이 보여요`),
-      }, on ? "볼 수 있음" : "볼 수 없음"),
-      h("span", { class: "acct-lanes-default" }, "PC에서만"))];
+      }, on ? "허용" : "차단"),
+      h("span", { class: "acct-lanes-default" }, "PC 전용"))];
   }
 
   function changeId(u) {
@@ -249,18 +259,17 @@ export function openAccount(me, {
     const all = people();
     const activeCount = all.filter((p) => !p.removed).length;
     return h("section", { class: "acct-block" },
-      h("h3", {}, "칸 관리"),
-      h("p", { class: "acct-desc" }, "칸을 삭제하면 그 칸의 업무는 휴지통으로 가요 (30일 안에 복구)."),
+      h("div", { class: "acct-sec-head" }, h("h3", {}, "칸 관리"), h("span", { class: "acct-desc" }, "삭제 시 업무는 30일간 휴지통 보관")),
       h("ul", { class: "acct-lane-list" }, all.map((p) => h("li", { class: `acct-lane-row${p.removed ? " is-removed" : ""}` },
-        h("div", { class: "acct-who" }, h("span", { class: `avatar ${p.id} sm`, "aria-hidden": "true" }, p.name.slice(0, 1)), h("b", {}, p.name), p.removed ? h("span", {}, "삭제됨") : null),
-        h("div", { class: "acct-actions" }, p.removed
-          ? h("button", { class: "text-btn btn-chip", type: "button", onClick: () => { restorePerson(p.id); toast(`${p.name} 칸을 되살렸어요 (업무는 휴지통에서 복구)`); paint(); } }, "복구")
+        h("div", { class: "acct-who" }, h("span", { class: `avatar ${p.id} sm`, "aria-hidden": "true" }, p.name.slice(0, 1)), h("b", {}, p.name), p.removed ? h("span", { class: "acct-lanes-default" }, "삭제됨") : null),
+        h("div", { class: "acct-lane-act" }, p.removed
+          ? h("button", { class: "acct-act", type: "button", onClick: () => { restorePerson(p.id); toast(`${p.name} 칸을 되살렸어요 (업무는 휴지통에서 복구)`); paint(); } }, "복구")
           : activeCount > 1
-            ? h("button", { class: "text-btn btn-chip is-danger", type: "button", onClick: (e) => {
+            ? h("button", { class: "acct-act is-danger", type: "button", onClick: (e) => {
               const btn = e.currentTarget;
-              if (btn.dataset.confirm !== "1") { btn.dataset.confirm = "1"; btn.textContent = "한 번 더 누르면 칸 삭제"; setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "칸 삭제"; } }, 3000); return; }
+              if (btn.dataset.confirm !== "1") { btn.dataset.confirm = "1"; btn.classList.add("is-armed"); btn.textContent = "삭제 확인"; setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.classList.remove("is-armed"); btn.textContent = "삭제"; } }, 3000); return; }
               removePerson(p.id); toast(`${p.name} 칸을 지웠어요 — 업무는 휴지통에 있어요`); paint();
-            } }, "칸 삭제")
+            } }, "삭제")
             : null)))));
   }
 
@@ -307,8 +316,9 @@ export function openAccount(me, {
   async function remove(u, btn) {
     if (btn.dataset.confirm !== "1") { // two taps, like the trash
       btn.dataset.confirm = "1";
-      btn.textContent = "한 번 더 누르면 삭제";
-      setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.textContent = "삭제"; } }, 3000);
+      btn.classList.add("is-armed");
+      btn.textContent = "삭제 확인";
+      setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ""; btn.classList.remove("is-armed"); btn.textContent = "삭제"; } }, 3000);
       return;
     }
     const r = await api("delete", { body: { id: u.id } });

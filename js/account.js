@@ -35,6 +35,23 @@ export async function ensureLogin() {
   return showLogin();
 }
 
+function brandMark() {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "13");
+  svg.setAttribute("height", "13");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.9");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", "M9.5 2L4 9h4.2L6.5 14 12 7H7.8L9.5 2z");
+  svg.append(path);
+  return h("span", { class: "app-mark", "aria-hidden": "true" }, svg);
+}
+
 /** Full-screen login card. Resolves with the account once the server accepts. */
 export function showLogin({ message = "" } = {}) {
   document.body.classList.add("is-locked");
@@ -56,7 +73,7 @@ export function showLogin({ message = "" } = {}) {
     const passWrap = h("div", { class: "pw-field" }, pass, eyeBtn);
     const submit = h("button", { class: "login-submit", type: "submit" }, "로그인");
     const form = h("form", { class: "login-card", novalidate: true },
-      h("p", { class: "login-brand" }, h("span", { class: "app-mark", "aria-hidden": "true" }), "업무 보드"),
+      h("p", { class: "login-brand" }, brandMark(), "업무 보드"),
       h("h1", { class: "login-title" }, "로그인"),
       user, passWrap, err, submit);
     const screen = h("div", { class: "login-screen" }, form);

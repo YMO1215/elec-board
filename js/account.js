@@ -110,6 +110,7 @@ export function openAccount(me, {
 
   let users = null; // 최고 관리자: the account list once loaded
   let adding = false;
+  let customSessionFor = null; // user id currently editing custom 로그인 유지 duration inline
   let pwOpen = Boolean(me.defaultPw); // 비밀번호 변경: folded unless the default password is still in use
 
   function paint() {
@@ -211,15 +212,52 @@ export function openAccount(me, {
 
   function sessionPicker(u) {
     const cur = Number.isInteger(u.sessionMin) ? u.sessionMin : null;
-    const set = (sessionMin, label) => update(u, { sessionMin }, `${u.name}의 로그인 유지 시간을 ${label}${label.endsWith("일") ? "로" : "으로"} 바꿨어요` + (u.id === me.id ? "" : " — 그 사람은 다시 로그인하면 적용돼요"));
-    const choices = SESSION_CHOICES.includes(cur) || cur === null ? SESSION_CHOICES : [...SESSION_CHOICES, cur].sort((a, b) => a - b);
-    const custom = () => {
-      const raw = window.prompt(`${u.name}의 로그인 유지 시간 (분 단위 숫자, 1 ~ ${MAX_SESSION_MIN}). 예: 90`, cur ? String(cur) : "");
-      if (raw === null || !raw.trim()) return;
-      const n = Number(raw.trim());
-      if (!Number.isInteger(n) || n < 1 || n > MAX_SESSION_MIN) { toast(`1 ~ ${MAX_SESSION_MIN} 사이의 분 단위 숫자를 입력하세요.`); return; }
-      set(n, minutesText(n));
+    const set = (sessionMin, label) => {
+      customSessionFor = null;
+      return update(u, { sessionMin }, `${u.name}의 로그인 유지 시간을 ${label}${label.endsWith("일") ? "로" : "으로"} 바꿨어요` + (u.id === me.id ? "" : " — 그 사람은 다시 로그인하면 적용돼요"));
     };
+    const choices = SESSION_CHOICES.includes(cur) || cur === null ? SESSION_CHOICES : [...SESSION_CHOICES, cur].sort((a, b) => a - b);
+
+    if (customSessionFor === u.id) {
+      const inp = h("input", {
+        class: "acct-custom-input mono", type: "text", inputmode: "numeric", autocomplete: "off",
+        placeholder: "예: 90", value: cur ? String(cur) : "", "aria-label": `${u.name} 로그인 유지 시간 (분)`,
+      });
+      const hint = h("p", { class: "acct-custom-hint" });
+      const syncHint = () => {
+        const raw = inp.value.trim();
+        hint.classList.remove("is-err");
+        if (!raw) { hint.textContent = "분 단위 입력 (1 ~ 525,600분 · 최대 1년)"; return; }
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < 1 || n > MAX_SESSION_MIN) {
+          hint.classList.add("is-err");
+          hint.textContent = `1 ~ ${MAX_SESSION_MIN.toLocaleString("ko-KR")} 사이의 정수(분)를 입력하세요.`;
+          return;
+        }
+        hint.textContent = `적용 시: ${minutesText(n)}`;
+      };
+      syncHint();
+      inp.addEventListener("input", () => { inp.value = inp.value.replace(/\D/g, ""); syncHint(); });
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") { ev.stopPropagation(); customSessionFor = null; paint(); }
+      });
+      const form = h("form", { class: "acct-custom-form" },
+        h("div", { class: "acct-custom-row" },
+          h("span", { class: "acct-custom-box" }, inp, h("span", { class: "acct-custom-unit" }, "분")),
+          h("button", { class: "acct-custom-save", type: "submit" }, "적용"),
+          h("button", { class: "acct-act", type: "button", onClick: () => { customSessionFor = null; paint(); } }, "취소")),
+        hint);
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const n = Number(inp.value.trim());
+        if (!Number.isInteger(n) || n < 1 || n > MAX_SESSION_MIN) { syncHint(); inp.focus(); return; }
+        set(n, minutesText(n));
+      });
+      queueMicrotask(() => { inp.focus(); inp.select(); });
+      return [h("span", { class: "acct-lanes-label" }, "로그인 유지"), form];
+    }
+
+    const custom = () => { customSessionFor = u.id; paint(); };
     const defLabel = u.admin ? "기본 (10분)" : "기본 (30일)";
     const currentText = cur === null ? defLabel : minutesText(cur);
 

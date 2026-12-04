@@ -3671,10 +3671,12 @@ dialog.cal.account .modal-head { margin: -14px -16px 0; padding: 12px 14px 10px 
 
 .acct-grid {
   grid-template-columns: 64px minmax(0, 1fr);
+  align-items: start;
   gap: 7px 10px;
 }
 .acct-lanes-label {
   font-size: 11.5px;
+  line-height: 27px;
   font-weight: 500;
   color: var(--tertiary-label);
 }
@@ -3850,3 +3852,62 @@ dialog.cal.account .modal-head { margin: -14px -16px 0; padding: 12px 14px 10px 
 }
 .acct-lane-row + .acct-lane-row { border-top: 1px solid var(--border-subtle); }
 .acct-lane-act { flex: none; }
+
+/* Inline V2 custom session duration input (replaces browser window.prompt) */
+.acct-custom-form {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.acct-custom-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.acct-custom-box {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--accent-border);
+  background: var(--bg-inset);
+  gap: 4px;
+}
+.acct-custom-input {
+  width: 78px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+}
+.acct-custom-input::placeholder { color: var(--tertiary-label); }
+.acct-custom-unit {
+  font-size: 11.5px;
+  color: var(--tertiary-label);
+  user-select: none;
+}
+.acct-custom-save {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--tint);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.acct-custom-save:hover { filter: brightness(1.08); }
+.acct-custom-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--tertiary-label);
+}
+.acct-custom-hint.is-err { color: var(--destructive); }

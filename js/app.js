@@ -1779,7 +1779,7 @@ function complete(task, button) {
     if (committed) return;
     committed = true;
     commit((s) => updateTask(s, task.id, { done: true, doneAt }));
-    toast(`“${task.text.slice(0, 18)}” 완료 — 완료에서 볼 수 있어요`, {
+    toast(`“${task.text.slice(0, 18)}” 완료`, {
       label: "되돌리기", run: () => commit((s) => updateTask(s, task.id, { done: false, doneAt: null })),
     });
   };

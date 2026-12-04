@@ -1,0 +1,3138 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>업무 보드 — V2 디자인 샘플 (Linear · Resend · Framer)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <style>
+    /* ==========================================================================
+       elec-board V2 Design System Sample
+       Inspired by: Linear (Surface Ladder & Precision), Resend Handbook
+       (Editorial Hairlines & Sidebar Craft), Framer (Bento & Specular Lighting)
+       ========================================================================== */
+
+    :root {
+      --font-sans: "Pretendard Variable", "Pretendard", "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      /* Geometry: crisp, tool-grade precision (no bubbly iOS blobs) */
+      --r-frame: 12px;
+      --r-card: 8px;
+      --r-ctrl: 6px;
+      --r-pill: 9999px;
+      --sidebar-w: 236px;
+      --header-h: 54px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+      /* Dark-Native Obsidian Ladder (Default) */
+      --bg-canvas: #08090a;
+      --bg-sidebar: #0b0c0e;
+      --bg-panel: #0e1013;
+      --bg-card: #13161a;
+      --bg-card-hover: #181c22;
+      --bg-inset: #0a0b0d;
+      --bg-elevated: #1c2026;
+      --bg-glass: rgba(11, 12, 14, 0.78);
+      --bg-toolbar: rgba(20, 23, 28, 0.92);
+
+      --border: rgba(255, 255, 255, 0.075);
+      --border-subtle: rgba(255, 255, 255, 0.045);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --specular: rgba(255, 255, 255, 0.065);
+      --spot: rgba(255, 255, 255, 0.04);
+
+      --text-1: #f4f5f7;
+      --text-2: #8e94a0;
+      --text-3: #5b616e;
+
+      /* Restrained Signal & Jewel-Muted Person Palette */
+      --accent: #5e6ad2;
+      --accent-soft: rgba(94, 106, 210, 0.14);
+      --accent-border: rgba(94, 106, 210, 0.38);
+      --accent-text: #9aa5ff;
+
+      --p1: #f06a6a; /* 이강현 */
+      --p2: #5b93f8; /* 박영모 */
+      --p3: #34d399; /* 3조 */
+      --pc: #8b7ef8; /* 공통 업무 */
+      --pr: #38bdf8; /* 정기 업무 */
+      --pa: #d4a373; /* 경매장 */
+
+      --ok: #34d399;
+      --warn: #f59e0b;
+      --err: #f87171;
+
+      --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.3);
+      --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.1);
+      --scrim: rgba(0, 0, 0, 0.68);
+      --glow-opacity: 1;
+      --title-grad: linear-gradient(180deg, #ffffff 0%, #c6cbd6 100%);
+    }
+
+    :root[data-theme="light"] {
+      --bg-canvas: #f8f9fb;
+      --bg-sidebar: #f3f4f6;
+      --bg-panel: #ffffff;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f9fafb;
+      --bg-inset: #f2f3f6;
+      --bg-elevated: #ffffff;
+      --bg-glass: rgba(248, 249, 251, 0.84);
+      --bg-toolbar: rgba(255, 255, 255, 0.96);
+
+      --border: rgba(15, 23, 42, 0.09);
+      --border-subtle: rgba(15, 23, 42, 0.055);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --specular: rgba(255, 255, 255, 0.9);
+      --spot: rgba(94, 106, 210, 0.045);
+
+      --text-1: #111318;
+      --text-2: #59606d;
+      --text-3: #8c93a0;
+
+      --accent: #4f5bd5;
+      --accent-soft: rgba(79, 91, 213, 0.09);
+      --accent-border: rgba(79, 91, 213, 0.3);
+      --accent-text: #434ec7;
+
+      --p1: #dc4c4c;
+      --p2: #2f6fe4;
+      --p3: #10a36e;
+      --pc: #6c5ce7;
+      --pr: #0284c7;
+      --pa: #a8763e;
+
+      --ok: #10a36e;
+      --warn: #d97706;
+      --err: #dc2626;
+
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-float: 0 10px 28px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+      --shadow-modal: 0 24px 60px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
+      --scrim: rgba(15, 23, 42, 0.36);
+      --glow-opacity: 0;
+      --title-grad: linear-gradient(180deg, #111318 0%, #3a404c 100%);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg-canvas);
+      color: var(--text-1);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 21px;
+      letter-spacing: -0.014em;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+      letter-spacing: inherit;
+    }
+    button { cursor: pointer; background: none; border: 0; padding: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-ctrl); }
+    [hidden] { display: none !important; }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.01em;
+    }
+    .p1 { --c: var(--p1); }
+    .p2 { --c: var(--p2); }
+    .p3 { --c: var(--p3); }
+    .pc { --c: var(--pc); }
+    .pr { --c: var(--pr); }
+    .pa { --c: var(--pa); }
+
+    /* ==========================================================================
+       App Shell: Linear + Resend Collapsible Workspace Sidebar
+       ========================================================================== */
+    .shell {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      min-height: 100vh;
+      transition: grid-template-columns 0.28s var(--ease);
+    }
+    .shell.is-collapsed {
+      grid-template-columns: 0px minmax(0, 1fr);
+    }
+
+    /* Ambient dark-mode architectural top glow (Framer / Linear subtle atmosphere) */
+    .ambient-glow {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 360px;
+      pointer-events: none;
+      z-index: 0;
+      opacity: var(--glow-opacity);
+      background:
+        radial-gradient(ellipse 65% 55% at 55% -15%, rgba(94, 106, 210, 0.13), transparent 70%),
+        radial-gradient(ellipse 40% 35% at 85% 0%, rgba(56, 189, 248, 0.055), transparent 65%);
+      transition: opacity 0.3s var(--ease);
+    }
+
+    /* Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+      min-width: 0;
+      transition: opacity 0.22s var(--ease), transform 0.28s var(--ease);
+    }
+    .shell.is-collapsed .sidebar {
+      opacity: 0;
+      pointer-events: none;
+      border-right-color: transparent;
+    }
+
+    .sb-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      height: var(--header-h);
+      padding: 0 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      flex: none;
+    }
+    .brand-btn {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      padding: 5px 7px;
+      margin-left: -7px;
+      border-radius: var(--r-ctrl);
+      transition: background-color 0.16s var(--ease);
+    }
+    .brand-btn:hover { background: var(--bg-card); }
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      flex: none;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, #6e7bf2, #4a55c7);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 1px 4px rgba(94, 106, 210, 0.4);
+      color: #fff;
+    }
+    .brand-info { min-width: 0; text-align: left; }
+    .brand-name {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 16px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand-user {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 2px;
+      font-size: 11px;
+      line-height: 14px;
+      color: var(--text-2);
+    }
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent);
+    }
+
+    .sb-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .sb-group-label {
+      margin: 0 0 6px;
+      padding: 0 8px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 16px;
+      color: var(--text-3);
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+    .sb-nav {
+      display: grid;
+      gap: 2px;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 33px;
+      padding: 0 9px;
+      border-radius: var(--r-ctrl);
+      color: var(--text-2);
+      font-size: 13.5px;
+      font-weight: 500;
+      text-align: left;
+      transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+    }
+    .nav-item svg { width: 15px; height: 15px; flex: none; opacity: 0.78; }
+    .nav-item:hover { background: var(--bg-card); color: var(--text-1); }
+    .nav-item[aria-current="page"] {
+      background: var(--bg-card);
+      color: var(--text-1);
+      box-shadow: inset 0 0 0 1px var(--border), inset 0 1px 0 var(--specular);
+    }
+    .nav-item[aria-current="page"] svg { opacity: 1; color: var(--accent-text); }
+    .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nav-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-3);
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+    }
+    .nav-item[aria-current="page"] .nav-badge {
+      color: var(--text-2);
+      border-color: var(--border);
+    }
+
+    /* Sidebar Shift Widget */
+    .shift-widget {
+      margin: 0 2px;
+      padding: 10px 11px;
+      border-radius: var(--r-card);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular);
+      text-align: left;
+      transition: border-color 0.16s var(--ease), background-color 0.16s var(--ease);
+    }
+    .shift-widget:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-card);
+    }
+    .shift-w-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    .shift-w-list {
+      display: grid;
+      gap: 5px;
+    }
+    .shift-w-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: none;
+      background: var(--c, var(--text-3));
+      box-shadow: 0 0 8px color-mix(in srgb, var(--c, transparent) 55%, transparent);
+    }
+    .shift-w-name { flex: 1; color: var(--text-1); font-weight: 500; }
+    .shift-pill {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .shift-pill.is-day {
+      background: color-mix(in srgb, var(--c) 18%, transparent);
+      border-color: color-mix(in srgb, var(--c) 38%, transparent);
+      color: var(--text-1);
+    }
+    .shift-pill.is-night {
+      background: var(--bg-inset);
+      border-color: color-mix(in srgb, var(--c) 48%, transparent);
+      color: var(--text-1);
+    }
+    .shift-pill.is-off {
+      background: transparent;
+      color: var(--text-3);
+    }
+
+    /* Sidebar Footer: Storage Meter */
+    .sb-foot {
+      flex: none;
+      padding: 12px 14px;
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      gap: 7px;
+    }
+    .usage-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-2);
+    }
+    .usage-track {
+      height: 4px;
+      border-radius: 99px;
+      background: var(--bg-inset);
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+    }
+    .usage-fill {
+      height: 100%;
+      width: 26%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, var(--accent), #38bdf8);
+    }
+    .usage-sub {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-3);
+    }
+
+    /* ==========================================================================
+       Main Workspace & Precision Top Header
+       ========================================================================== */
+    .workspace {
+      position: relative;
+      z-index: 1;
+      min-width: 0;
+      overflow-x: clip;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: var(--header-h);
+      padding: 0 clamp(14px, 2.4vw, 28px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(16px) saturate(140%);
+      -webkit-backdrop-filter: blur(16px) saturate(140%);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tb-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .tb-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+
+    .icon-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border-radius: var(--r-ctrl);
+      border: 1px solid transparent;
+      color: var(--text-2);
+      transition: background-color 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+    }
+    .icon-btn:hover {
+      background: var(--bg-card);
+      border-color: var(--border);
+      color: var(--text-1);
+    }
+    .icon-btn svg { width: 16px; height: 16px; }
+
+    .date-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 8px;
+      margin-left: -4px;
+      border-radius: var(--r-ctrl);
+      min-width: 0;
+      transition: background-color 0.14s var(--ease);
+    }
+    .date-trigger:hover { background: var(--bg-card); }
+    .date-text {
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 22px;
+      letter-spacing: -0.025em;
+      white-space: nowrap;
+      background: var(--title-grad);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .date-trigger svg { width: 14px; height: 14px; color: var(--text-3); flex: none; }
+
+    .v2-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: var(--r-pill);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-text);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    /* Command-style Search */
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 210px;
+      height: 32px;
+      padding: 0 9px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      transition: border-color 0.16s var(--ease), width 0.2s var(--ease), background-color 0.16s var(--ease);
+    }
+    .search-box:focus-within {
+      width: 250px;
+      border-color: var(--accent-border);
+      background: var(--bg-panel);
+    }
+    .search-box svg { width: 14px; height: 14px; color: var(--text-3); flex: none; margin-right: 7px; }
+    .search-box input {
+      width: 100%;
+      min-width: 0;
+      border: 0;
+      background: none;
+      outline: none;
+      font-size: 13px;
+      color: var(--text-1);
+    }
+    .search-box input::placeholder { color: var(--text-3); }
+    .kbd {
+      flex: none;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 14px;
+      color: var(--text-3);
+      padding: 1px 4px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+    }
+
+    /* Theme Toggle Pill */
+    .theme-seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+    }
+    .theme-seg button {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 4px;
+      color: var(--text-3);
+      transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+    }
+    .theme-seg button svg { width: 14px; height: 14px; }
+    .theme-seg button[aria-pressed="true"] {
+      background: var(--bg-card);
+      color: var(--text-1);
+      box-shadow: inset 0 0 0 1px var(--border);
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--r-ctrl);
+      background: var(--accent);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(0, 0, 0, 0.25);
+      transition: filter 0.14s var(--ease), transform 0.12s var(--ease);
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-primary:active { transform: scale(0.97); }
+    .btn-primary svg { width: 14px; height: 14px; }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--r-ctrl);
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background-color 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+    }
+    .btn-ghost:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+      color: var(--text-1);
+    }
+
+    /* ==========================================================================
+       Canvas Container
+       ========================================================================== */
+    .canvas {
+      width: 100%;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: clamp(16px, 2.2vw, 24px) clamp(14px, 2.4vw, 28px) 64px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 18px;
+    }
+    .canvas > * { min-width: 0; }
+
+    /* Section Meta Header (Resend Handbook Style) */
+    .zone-label {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 10px;
+      margin-bottom: 10px;
+    }
+    .zone-label h2 {
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--text-3);
+    }
+    .zone-hint {
+      font-size: 12px;
+      color: var(--text-3);
+    }
+
+    /* ==========================================================================
+       ZONE A: Personal Lanes (2-Column Architectural Columns)
+       ========================================================================== */
+    .lanes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .lane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+      overflow: hidden;
+    }
+
+    .lane-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 48px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 4.5%, transparent), transparent);
+    }
+    .person-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--c) 16%, transparent);
+      border: 1px solid color-mix(in srgb, var(--c) 38%, transparent);
+      color: var(--c);
+      font-size: 11.5px;
+      font-weight: 600;
+      flex: none;
+    }
+    .lane-name {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-1);
+    }
+    .lane-role {
+      font-size: 12px;
+      color: var(--text-3);
+    }
+    .lane-spacer { flex: 1; }
+    .count-pill {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-2);
+      padding: 1px 7px;
+      border-radius: var(--r-pill);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+    }
+    .lane-add {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: var(--r-ctrl);
+      color: var(--text-2);
+      border: 1px solid transparent;
+      transition: background-color 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+    }
+    .lane-add:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border);
+      color: var(--text-1);
+    }
+    .lane-add svg { width: 14px; height: 14px; }
+
+    /* Dedicated Twilight Telemetry Strip (pinned outside drop zone!) */
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 14px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-inset);
+      font-size: 12px;
+    }
+    .tele-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .tele-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text-3);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+    .tele-label svg { width: 13px; height: 13px; color: var(--warn); }
+    .tele-val {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-1);
+    }
+    .tele-val.is-muted { color: var(--text-2); font-weight: 400; }
+
+    /* Task Stack inside a Lane */
+    .lane-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+    }
+
+    /* Inline Quick Composer */
+    .quick-composer {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: var(--r-card);
+      background: var(--bg-inset);
+      border: 1px solid var(--accent-border);
+    }
+    .quick-composer input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: none;
+      outline: none;
+      font-size: 13.5px;
+      color: var(--text-1);
+    }
+    .quick-composer input::placeholder { color: var(--text-3); }
+
+    /* ==========================================================================
+       Task Cards — Linear Precision + Framer Spotlight Hover
+       ========================================================================== */
+    .card {
+      position: relative;
+      display: grid;
+      grid-template-columns: 16px minmax(0, 1fr) auto;
+      gap: 4px 8px;
+      padding: 11px 12px 11px 11px;
+      border-radius: var(--r-card);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+      transition: background-color 0.16s var(--ease), border-color 0.16s var(--ease), transform 0.16s var(--ease);
+      overflow: hidden;
+    }
+    /* Framer mouse-tracking radial spotlight */
+    .card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), var(--spot), transparent 72%);
+      transition: opacity 0.22s var(--ease);
+    }
+    .card:hover::after { opacity: 1; }
+    /* 2px refined inset person indicator */
+    .card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 10px;
+      bottom: 10px;
+      width: 2px;
+      border-radius: 0 2px 2px 0;
+      background: var(--c, var(--accent));
+      opacity: 0.78;
+      transition: opacity 0.16s var(--ease);
+    }
+    .card:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+    }
+    .card:hover::before { opacity: 1; }
+
+    .grip {
+      grid-column: 1;
+      grid-row: 1;
+      display: grid;
+      place-items: center;
+      height: 21px;
+      color: var(--text-3);
+      opacity: 0.4;
+      cursor: grab;
+      transition: opacity 0.15s var(--ease);
+    }
+    .card:hover .grip { opacity: 0.9; }
+    .grip svg { width: 12px; height: 12px; }
+
+    .card-title {
+      grid-column: 2;
+      grid-row: 1;
+      margin: 0;
+      font-size: 14px;
+      line-height: 21px;
+      font-weight: 500;
+      color: var(--text-1);
+    }
+
+    .card-right {
+      grid-column: 3;
+      grid-row: 1;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      align-self: start;
+    }
+
+    .disclose-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      color: var(--text-2);
+      transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+    }
+    .disclose-btn:hover { color: var(--text-1); border-color: var(--border-strong); }
+    .disclose-btn svg { width: 13px; height: 13px; transition: transform 0.2s var(--ease); }
+    .disclose-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+    /* Floating Glass Quick Action Bar (Linear Hover Reveal) */
+    .card-actions {
+      position: absolute;
+      top: 7px;
+      right: 8px;
+      z-index: 4;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--bg-toolbar);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-float);
+      opacity: 0;
+      transform: translateY(-2px);
+      pointer-events: none;
+      transition: opacity 0.15s var(--ease), transform 0.15s var(--ease);
+    }
+    .card.has-disclose .card-actions { right: 38px; }
+    .card:hover .card-actions,
+    .card:focus-within .card-actions {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+    }
+    .act-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 5px;
+      color: var(--text-2);
+      transition: background-color 0.12s var(--ease), color 0.12s var(--ease);
+    }
+    .act-btn svg { width: 13.5px; height: 13.5px; }
+    .act-btn:hover { background: var(--bg-card-hover); color: var(--text-1); }
+    .act-btn.is-done:hover { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+    .act-btn.is-del:hover { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
+
+    /* Card Comments Thread */
+    .card-comments {
+      grid-column: 2 / -1;
+      margin-top: 6px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      gap: 4px;
+    }
+    .comment-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      line-height: 18px;
+      color: var(--text-2);
+    }
+    .comment-time {
+      flex: none;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-3);
+    }
+
+    /* Card Meta Footer */
+    .card-meta {
+      grid-column: 2 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 5px;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 5px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-2);
+    }
+    .meta-pill svg { width: 11px; height: 11px; color: var(--accent-text); }
+
+    .mini-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .mini-av {
+      display: inline-grid;
+      place-items: center;
+      width: 19px;
+      height: 19px;
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--c) 18%, var(--bg-panel));
+      border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+      color: var(--c);
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+
+    /* Expandable Slot: Per-Person Notes / Assignee Picker */
+    .card-drawer {
+      grid-column: 2 / -1;
+      margin-top: 8px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 6px;
+    }
+    .person-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .person-line input {
+      flex: 1;
+      min-width: 0;
+      height: 32px;
+      padding: 0 9px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text-1);
+      outline: none;
+      transition: border-color 0.14s var(--ease);
+    }
+    .person-line input:focus { border-color: var(--accent-border); }
+    .person-line input::placeholder { color: var(--text-3); }
+
+    .assignee-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .asgn-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-2);
+      transition: all 0.14s var(--ease);
+    }
+    .asgn-toggle[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--c) 14%, var(--bg-panel));
+      border-color: color-mix(in srgb, var(--c) 45%, transparent);
+      color: var(--text-1);
+    }
+
+    /* ==========================================================================
+       ZONE B: Unified 3-Column Shared Bento Container (Resend Hairline Matrix)
+       ========================================================================== */
+    .shared-bento {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+      overflow: hidden;
+    }
+    .shared-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .shared-col + .shared-col {
+      border-left: 1px solid var(--border);
+    }
+    .shared-col .lane-head {
+      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 3.5%, transparent), transparent);
+    }
+    .shared-sub {
+      font-size: 11.5px;
+      color: var(--text-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ==========================================================================
+       ZONE C: Collapsible Architectural Contacts Dock
+       ========================================================================== */
+    .contacts-dock {
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+      overflow: hidden;
+    }
+    .dock-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      min-height: 48px;
+      padding: 0 14px;
+      text-align: left;
+      transition: background-color 0.14s var(--ease);
+    }
+    .dock-head:hover { background: var(--bg-card-hover); }
+    .dock-head-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .dock-body {
+      padding: 12px 14px 14px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 12px;
+    }
+    .chip-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .filter-chip {
+      height: 27px;
+      padding: 0 10px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-inset);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 500;
+      transition: all 0.14s var(--ease);
+    }
+    .filter-chip:hover { color: var(--text-1); border-color: var(--border-strong); }
+    .filter-chip[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+    }
+    .contact-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 10px;
+    }
+    .contact-card {
+      padding: 11px 12px;
+      border-radius: var(--r-card);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: grid;
+      gap: 4px;
+      transition: border-color 0.14s var(--ease), background-color 0.14s var(--ease);
+    }
+    .contact-card:hover { border-color: var(--border-strong); background: var(--bg-card-hover); }
+    .c-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .c-comp { font-size: 13.5px; font-weight: 600; color: var(--text-1); }
+    .c-cat { font-size: 11px; color: var(--text-3); }
+    .c-person { font-size: 12.5px; color: var(--text-2); }
+    .c-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 3px;
+    }
+    .c-phone {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-text);
+      text-decoration: none;
+    }
+    .c-phone:hover { text-decoration: underline; }
+    .c-car {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-2);
+    }
+    .c-memo {
+      margin: 4px 0 0;
+      padding-top: 5px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--text-3);
+    }
+
+    /* ==========================================================================
+       VIEW 2: 완료 / 휴지통 (Linear Dense Issue List)
+       ========================================================================== */
+    .view-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .view-head h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+    }
+    .view-head p {
+      margin: 2px 0 0;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+
+    .list-frame {
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .list-group-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 14px;
+      background: var(--bg-inset);
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    .list-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      transition: background-color 0.14s var(--ease);
+    }
+    .list-row:last-child { border-bottom: 0; }
+    .list-row:hover { background: var(--bg-card-hover); }
+    .done-icon {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: color-mix(in srgb, var(--ok) 15%, transparent);
+      color: var(--ok);
+      flex: none;
+    }
+    .done-icon svg { width: 11px; height: 11px; }
+    .list-title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; }
+    .list-date {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-3);
+      white-space: nowrap;
+    }
+
+    /* ==========================================================================
+       VIEW 3: 경매장 (배치도 + 분전반 차단기표)
+       ========================================================================== */
+    .auction-grid {
+      display: grid;
+      gap: 16px;
+    }
+    .auction-search-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+    }
+    .auction-input {
+      flex: 1;
+      min-width: 200px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      color: var(--text-1);
+      outline: none;
+    }
+    .auction-input:focus { border-color: var(--accent-border); }
+    .breaker-hit-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      padding: 10px 14px;
+      border-radius: var(--r-card);
+      background: color-mix(in srgb, var(--ok) 10%, var(--bg-panel));
+      border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+      font-size: 13px;
+    }
+    .breaker-hit-banner strong { color: var(--ok); font-weight: 600; }
+
+    .map-frame {
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .map-svg-wrap {
+      padding: 16px;
+      background: #f4f7fb;
+      border-bottom: 1px solid var(--border);
+    }
+    .map-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 300px;
+    }
+    .stall-box { cursor: pointer; transition: all 0.16s ease; }
+    .stall-box:hover rect { fill: #fde047; stroke: #ca8a04; stroke-width: 1.5; }
+    .stall-box.is-hit rect { fill: #facc15; stroke: #dc2626; stroke-width: 2.5; }
+    .core-box.is-hit rect { fill: #22c55e; stroke: #15803d; stroke-width: 2.5; }
+    .core-box.is-hit text { fill: #ffffff; }
+
+    .banks-frame {
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+    }
+    .banks-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .bank-box {
+      border-radius: var(--r-card);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .bank-head {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+      display: flex;
+      justify-content: space-between;
+    }
+    .bank-row {
+      display: grid;
+      grid-template-columns: 30px 58px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 12.5px;
+      transition: background-color 0.12s var(--ease);
+    }
+    .bank-row:last-child { border-bottom: 0; }
+    .bank-row.is-hit {
+      background: color-mix(in srgb, var(--ok) 15%, var(--bg-card));
+      box-shadow: inset 2px 0 0 var(--ok);
+    }
+    .who-btn {
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--accent-text);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+    }
+    .who-btn:hover { border-color: var(--accent-border); }
+
+    /* ==========================================================================
+       VIEW 4: 검침일지 (Resend / Linear Data Dashboard)
+       ========================================================================== */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .kpi-card {
+      padding: 14px 16px;
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular);
+      display: grid;
+      gap: 6px;
+    }
+    .kpi-label { font-size: 12px; color: var(--text-2); }
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-1);
+    }
+    .kpi-sub { font-size: 11.5px; color: var(--text-3); }
+
+    .jn-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .jn-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 5px;
+      padding: 12px;
+    }
+    .jn-wd {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-3);
+      padding-bottom: 4px;
+    }
+    .jn-cell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 56px;
+      padding: 6px;
+      border-radius: 7px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      text-align: left;
+      transition: all 0.14s var(--ease);
+    }
+    .jn-cell:hover { border-color: var(--border-strong); background: var(--bg-card-hover); }
+    .jn-cell.is-sel {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .jn-cell .dnum { font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
+    .jn-cell .dkwh { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2); text-align: right; }
+    .jn-cell .status-dot {
+      position: absolute;
+      top: 7px;
+      right: 7px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .data-table th, .data-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      text-align: left;
+    }
+    .data-table thead th {
+      background: var(--bg-inset);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-3);
+    }
+    .data-table .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .data-table tfoot td, .data-table tfoot th {
+      border-top: 1px solid var(--border-strong);
+      border-bottom: 0;
+      font-weight: 600;
+      background: var(--bg-inset);
+    }
+    .data-table .is-override td {
+      background: color-mix(in srgb, var(--warn) 10%, transparent);
+      color: var(--warn);
+    }
+
+    /* ==========================================================================
+       Modals (Calendar & PDF Documents — Fixed Header + Crisp Hairline Shell)
+       ========================================================================== */
+    dialog.v2-modal {
+      width: min(580px, calc(100vw - 24px));
+      max-height: min(84vh, 720px);
+      padding: 0;
+      border-radius: 14px;
+      background: var(--bg-panel);
+      color: var(--text-1);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+    }
+    dialog.v2-modal.is-wide { width: min(820px, calc(100vw - 24px)); }
+    dialog.v2-modal::backdrop {
+      background: var(--scrim);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    dialog.v2-modal[open] {
+      display: flex;
+      flex-direction: column;
+      animation: modalIn 0.22s var(--ease);
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+    }
+    .m-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-panel);
+      flex: none;
+    }
+    .m-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+    .m-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: grid;
+      gap: 12px;
+    }
+
+    /* Calendar Modal Grid */
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .cal-day {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 6px 3px;
+      border-radius: 7px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      transition: all 0.14s var(--ease);
+    }
+    .cal-day:hover { border-color: var(--border-strong); }
+    .cal-day.is-today { border-color: var(--accent); background: var(--accent-soft); }
+    .cal-day .dn { font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
+    .cal-dots { display: flex; gap: 3px; }
+    .cal-dots span {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 0 4px;
+      border-radius: 3px;
+      line-height: 15px;
+    }
+    .cal-dots .s-d { background: color-mix(in srgb, var(--c) 24%, transparent); color: var(--text-1); }
+    .cal-dots .s-n { border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); color: var(--text-2); }
+    .cal-dots .s-o { color: var(--text-3); }
+
+    /* PDF Two-Pane Preview */
+    .pdf-layout {
+      display: grid;
+      grid-template-columns: 190px minmax(0, 1fr);
+      min-height: 360px;
+    }
+    .pdf-folders {
+      padding: 12px 10px;
+      border-right: 1px solid var(--border);
+      background: var(--bg-sidebar);
+      display: grid;
+      align-content: start;
+      gap: 3px;
+    }
+    .pdf-list {
+      padding: 12px 14px;
+      display: grid;
+      align-content: start;
+      gap: 8px;
+    }
+    .pdf-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--r-card);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+    .pdf-row.is-child {
+      margin-left: 24px;
+      position: relative;
+      background: color-mix(in srgb, var(--accent) 5%, var(--bg-card));
+    }
+    .pdf-row.is-child::before {
+      content: "";
+      position: absolute;
+      left: -14px;
+      top: -10px;
+      width: 10px;
+      height: 32px;
+      border-left: 1px solid var(--border-strong);
+      border-bottom: 1px solid var(--border-strong);
+      border-bottom-left-radius: 5px;
+    }
+
+    /* Toast HUD (Linear Glass Pill) */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      z-index: 80;
+      transform: translate(-50%, 16px);
+      opacity: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 12px 9px 16px;
+      border-radius: var(--r-pill);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-float);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-1);
+      transition: opacity 0.2s var(--ease), transform 0.24s var(--ease);
+    }
+    .toast.is-open {
+      opacity: 1;
+      transform: translate(-50%, 0);
+      pointer-events: auto;
+    }
+    .toast button {
+      padding: 4px 9px;
+      border-radius: var(--r-pill);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Mobile Drawer Backdrop */
+    .sb-scrim {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      background: var(--scrim);
+      backdrop-filter: blur(4px);
+    }
+
+    /* ==========================================================================
+       Responsive Breakpoints (Tablet & Mobile 360~430px)
+       ========================================================================== */
+    @media (max-width: 1040px) {
+      .shared-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .shared-col:nth-child(3) {
+        grid-column: 1 / -1;
+        border-left: 0;
+        border-top: 1px solid var(--border);
+      }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .jn-split { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 860px) {
+      .shell, .shell.is-collapsed { grid-template-columns: minmax(0, 1fr); }
+      .sidebar {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 260px;
+        transform: translateX(-100%);
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        border-right: 1px solid var(--border-strong) !important;
+      }
+      .shell.is-mobile-open .sidebar { transform: translateX(0); }
+      .shell.is-mobile-open .sb-scrim { display: block; }
+      .search-box { display: none; }
+      .v2-tag { display: none; }
+      .lanes-grid { grid-template-columns: 1fr; }
+      .shared-bento { grid-template-columns: 1fr; }
+      .shared-col + .shared-col { border-left: 0; border-top: 1px solid var(--border); }
+      .banks-grid { grid-template-columns: 1fr; }
+      .pdf-layout { grid-template-columns: 1fr; }
+      .pdf-folders { border-right: 0; border-bottom: 1px solid var(--border); display: flex; overflow-x: auto; }
+    }
+
+    @media (max-width: 520px) {
+      .topbar { padding: 0 12px; gap: 8px; }
+      .tb-left { gap: 6px; }
+      .tb-right { gap: 6px; }
+      .date-text { font-size: 14.5px; }
+      .btn-primary { padding: 0 9px; font-size: 12.5px; }
+      .btn-primary span { display: none; }
+      .zone-hint { display: none; }
+      .telemetry-strip { padding: 8px 12px; gap: 4px 10px; }
+      .dock-head { padding: 0 12px; }
+      .dock-head .shared-sub { display: none; }
+      .contact-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media (hover: none) {
+      .card-actions {
+        position: static;
+        grid-column: 2 / -1;
+        justify-self: end;
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+        box-shadow: none;
+        background: transparent;
+        border: 0;
+        margin-top: 4px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <div class="shell" id="shell">
+    <div class="sb-scrim" id="sbScrim"></div>
+
+    <!-- ====================================================================
+         LEFT WORKSPACE SIDEBAR (Linear + Resend Handbook DNA)
+         ==================================================================== -->
+    <aside class="sidebar" aria-label="워크스페이스 탐색">
+      <div class="sb-head">
+        <button class="brand-btn" id="acctBtn" type="button" title="내 계정 설정">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M9.5 2L4 9h4.2L6.5 14 12 7H7.8L9.5 2z"/>
+            </svg>
+          </span>
+          <span class="brand-info">
+            <span class="brand-name">업무 보드</span>
+            <span class="brand-user"><span class="live-dot"></span>박영모 · 공유 중</span>
+          </span>
+        </button>
+        <button class="icon-btn" id="sbCloseMobile" type="button" aria-label="사이드바 닫기" title="사이드바 접기 ([)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+      </div>
+
+      <div class="sb-scroll">
+        <div>
+          <p class="sb-group-label">Workspace</p>
+          <nav class="sb-nav" id="primaryNav">
+            <button class="nav-item" type="button" data-view="board" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+              <span class="nav-label">진행 중</span>
+              <span class="nav-badge" id="badgeActive">12</span>
+            </button>
+            <button class="nav-item" type="button" data-view="done">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.3 2.3 4.7-5.3"/></svg>
+              <span class="nav-label">완료</span>
+              <span class="nav-badge" id="badgeDone">5</span>
+            </button>
+            <button class="nav-item" type="button" data-view="map">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+              <span class="nav-label">경매장</span>
+              <span class="nav-badge">1F</span>
+            </button>
+            <button class="nav-item" type="button" data-view="journal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h6"/></svg>
+              <span class="nav-label">검침일지</span>
+              <span class="nav-badge">PC</span>
+            </button>
+          </nav>
+        </div>
+
+        <div>
+          <p class="sb-group-label">Tools</p>
+          <div class="sb-nav">
+            <button class="nav-item" type="button" id="openCalSidebar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              <span class="nav-label">근무 달력</span>
+              <span class="nav-badge">3조</span>
+            </button>
+            <button class="nav-item" type="button" id="openPdfSidebar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              <span class="nav-label">PDF 문서함</span>
+              <span class="nav-badge">14</span>
+            </button>
+            <button class="nav-item" type="button" id="openAlbumSidebar">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span class="nav-label">사진첩</span>
+              <span class="nav-badge">26</span>
+            </button>
+            <button class="nav-item" type="button" data-view="trash">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+              <span class="nav-label">휴지통</span>
+              <span class="nav-badge" id="badgeTrash">2</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <p class="sb-group-label">Today's Shift</p>
+          <button class="shift-widget" type="button" id="shiftWidgetBtn" title="근무 달력 열기">
+            <div class="shift-w-head">
+              <span>12월 4일 교대</span>
+              <span class="mono" style="color:var(--text-3)">3조 2교대</span>
+            </div>
+            <div class="shift-w-list">
+              <div class="shift-w-row p1">
+                <span class="dot"></span>
+                <span class="shift-w-name">담당자 1</span>
+                <span class="shift-pill is-day">주간</span>
+              </div>
+              <div class="shift-w-row p2">
+                <span class="dot"></span>
+                <span class="shift-w-name">담당자 2</span>
+                <span class="shift-pill is-night">야간</span>
+              </div>
+              <div class="shift-w-row p3">
+                <span class="dot"></span>
+                <span class="shift-w-name">담당자 3</span>
+                <span class="shift-pill is-off">비번</span>
+              </div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div class="sb-foot">
+        <div class="usage-top">
+          <span>무료 저장공간</span>
+          <span class="mono" style="color:var(--text-1)">26%</span>
+        </div>
+        <div class="usage-track"><div class="usage-fill"></div></div>
+        <div class="usage-sub mono">
+          <span>128 MB 사용</span>
+          <span>500 MB 한도</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ====================================================================
+         MAIN WORKSPACE
+         ==================================================================== -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="tb-left">
+          <button class="icon-btn" id="sbToggle" type="button" aria-label="사이드바 열기/접기" title="사이드바 토글 ([)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <button class="date-trigger" id="dateTrigger" type="button" title="근무 달력 열기">
+            <span class="date-text">12월 4일 금요일</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <span class="v2-tag">V2 SAMPLE · Linear / Resend / Framer</span>
+        </div>
+
+        <div class="tb-right">
+          <label class="search-box" aria-label="업무 빠른 검색">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input type="search" id="quickSearch" placeholder="업무 · 코멘트 필터…">
+            <span class="kbd">/</span>
+          </label>
+
+          <div class="theme-seg" role="group" aria-label="테마 전환">
+            <button type="button" id="btnDark" aria-pressed="true" title="다크 모드 (Obsidian)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+            <button type="button" id="btnLight" aria-pressed="false" title="라이트 모드 (Paper)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            </button>
+          </div>
+
+          <button class="btn-primary" id="globalAddBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span>새 업무</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- ==================================================================
+           VIEW 1: 진행 중 (MAIN BOARD)
+           ================================================================== -->
+      <main class="canvas" id="view-board">
+        <!-- ZONE A: Personal Lanes -->
+        <section aria-label="담당자별 업무">
+          <div class="zone-label">
+            <h2><span class="dot" style="--c:var(--accent)"></span>Personal Lanes</h2>
+            <span class="zone-hint">카드 호버 시 빠른 도구 표시 · 완료 체크 체험 가능</span>
+          </div>
+
+          <div class="lanes-grid">
+            <!-- Lane 1: 이강현 -->
+            <article class="lane p1" data-lane="p1">
+              <div class="lane-head">
+                <span class="person-chip">이</span>
+                <h3 class="lane-name">이강현</h3>
+                <span class="lane-role">외등 · 설비</span>
+                <span class="lane-spacer"></span>
+                <span class="count-pill" data-count-for="p1">3</span>
+                <button class="lane-add" type="button" data-add-lane="p1" title="이강현 칸에 추가">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+              <!-- Dedicated Twilight Telemetry Strip -->
+              <div class="telemetry-strip" title="태양 고도 -6° 기준 · 외등 점소등 참고">
+                <div class="tele-group">
+                  <span class="tele-label">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v2M5.6 5.6l1.4 1.4M18.4 5.6l-1.4 1.4M3 16h18M7 16a5 5 0 0 1 10 0"/></svg>
+                    시민박명
+                  </span>
+                  <span class="tele-val">06:58 ~ 17:42</span>
+                </div>
+                <div class="tele-group">
+                  <span class="tele-label">일출 · 일몰</span>
+                  <span class="tele-val is-muted">07:26 / 17:14</span>
+                </div>
+              </div>
+              <div class="lane-body" id="lane-p1"></div>
+            </article>
+
+            <!-- Lane 2: 박영모 -->
+            <article class="lane p2" data-lane="p2">
+              <div class="lane-head">
+                <span class="person-chip">박</span>
+                <h3 class="lane-name">박영모</h3>
+                <span class="lane-role">수변전 · 관리</span>
+                <span class="lane-spacer"></span>
+                <span class="count-pill" data-count-for="p2">3</span>
+                <button class="lane-add" type="button" data-add-lane="p2" title="박영모 칸에 추가">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+              <div class="lane-body" id="lane-p2"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ZONE B: Unified 3-Column Shared Bento Frame (Resend Hairline Matrix) -->
+        <section aria-label="공유 업무">
+          <div class="zone-label">
+            <h2><span class="dot" style="--c:var(--pc)"></span>Shared Operations</h2>
+            <span class="zone-hint">공통 · 정기 · 경매장 통합 1px Bento 프레임 · 우측 화살표로 인별 메모 및 담당자 펼침</span>
+          </div>
+
+          <div class="shared-bento">
+            <!-- 공통 업무 -->
+            <div class="shared-col pc">
+              <div class="lane-head">
+                <span class="dot"></span>
+                <h3 class="lane-name">공통 업무</h3>
+                <span class="shared-sub">모두의 일</span>
+                <span class="lane-spacer"></span>
+                <span class="count-pill" data-count-for="common">2</span>
+                <button class="lane-add" type="button" data-add-lane="common" title="공통 업무 추가">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+              <div class="lane-body" id="lane-common"></div>
+            </div>
+
+            <!-- 정기 업무 -->
+            <div class="shared-col pr">
+              <div class="lane-head">
+                <span class="dot"></span>
+                <h3 class="lane-name">정기 업무</h3>
+                <span class="shared-sub">반복되는 일</span>
+                <span class="lane-spacer"></span>
+                <span class="count-pill" data-count-for="regular">2</span>
+                <button class="lane-add" type="button" data-add-lane="regular" title="정기 업무 추가">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+              <div class="lane-body" id="lane-regular"></div>
+            </div>
+
+            <!-- 경매장 현장 -->
+            <div class="shared-col pa">
+              <div class="lane-head">
+                <span class="dot"></span>
+                <h3 class="lane-name">경매장</h3>
+                <span class="shared-sub">현장 업무</span>
+                <span class="lane-spacer"></span>
+                <span class="count-pill" data-count-for="auction">2</span>
+                <button class="lane-add" type="button" data-add-lane="auction" title="경매장 업무 추가">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+              <div class="lane-body" id="lane-auction"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ZONE C: Collapsible Contacts Dock -->
+        <section class="contacts-dock" aria-label="업체 연락처">
+          <button class="dock-head" id="contactsToggle" type="button" aria-expanded="true">
+            <span class="dock-head-left">
+              <span class="person-chip" style="--c:var(--accent)">연</span>
+              <span class="lane-name">연락처</span>
+              <span class="shared-sub">6곳 · 업체 · 담당자 · 연락처 · 차량번호</span>
+            </span>
+            <span class="btn-ghost" id="contactsToggleHint">접기</span>
+          </button>
+          <div class="dock-body" id="contactsBody">
+            <div class="chip-bar" id="contactChips">
+              <button class="filter-chip" type="button" data-cat="all" aria-pressed="true">전체 6</button>
+              <button class="filter-chip" type="button" data-cat="자재" aria-pressed="false">전기 자재 2</button>
+              <button class="filter-chip" type="button" data-cat="설비" aria-pressed="false">설비·승강기 2</button>
+              <button class="filter-chip" type="button" data-cat="안전" aria-pressed="false">한전·안전 2</button>
+            </div>
+            <div class="contact-grid" id="contactGrid"></div>
+          </div>
+        </section>
+      </main>
+
+      <!-- ==================================================================
+           VIEW 2: 완료 / 휴지통
+           ================================================================== -->
+      <main class="canvas" id="view-done" hidden>
+        <div class="view-head">
+          <div>
+            <h1 id="doneViewTitle">완료된 업무</h1>
+            <p id="doneViewSub">체크한 업무가 담당자별로 정리됩니다. 되돌리기로 즉시 보드에 복원할 수 있습니다.</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn-ghost" id="switchTrashBtn" type="button">휴지통 보기 (2)</button>
+          </div>
+        </div>
+        <div id="doneListMount" style="display:grid;gap:14px;"></div>
+      </main>
+
+      <!-- ==================================================================
+           VIEW 3: 경매장 (배치도 + 차단기표)
+           ================================================================== -->
+      <main class="canvas" id="view-map" hidden>
+        <div class="view-head">
+          <div>
+            <h1>경매장 지상 1층 배치도 · 분전반 차단기표</h1>
+            <p>중도매인 번호를 입력하면 배치도 위치와 2025년 분전반(LN-1-A1/B1/E1/F1) 차단기가 연동 강조됩니다.</p>
+          </div>
+        </div>
+
+        <div class="auction-grid">
+          <div class="auction-search-bar">
+            <input class="auction-input mono" id="stallSearch" type="search" placeholder="중도매인 번호 검색 (예: 12, 45, 88, 108)">
+            <div class="chip-bar">
+              <button class="filter-chip mono" type="button" data-stall="12">중12</button>
+              <button class="filter-chip mono" type="button" data-stall="45">중45</button>
+              <button class="filter-chip mono" type="button" data-stall="88">중88</button>
+              <button class="filter-chip mono" type="button" data-stall="108">중108</button>
+            </div>
+          </div>
+
+          <div class="breaker-hit-banner" id="breakerBanner">
+            <strong>중45</strong>
+            <span class="mono">코어 2 · LN-1-B1 · 우측 7번</span>
+            <span style="color:var(--text-2)">이름표: 중45 (신설 20A) · 기둥 B-4</span>
+          </div>
+
+          <div class="map-frame">
+            <div class="map-svg-wrap">
+              <svg class="map-svg" viewBox="0 0 840 280" role="img" aria-label="경매장 지상 1층 도면 프리뷰">
+                <!-- Floor Grid -->
+                <rect x="12" y="12" width="816" height="256" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+                <line x1="12" y1="140" x2="828" y2="140" stroke="#e2e8f0" stroke-dasharray="4 4"/>
+                <line x1="420" y1="12" x2="420" y2="268" stroke="#e2e8f0" stroke-dasharray="4 4"/>
+                <text x="420" y="145" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="JetBrains Mono, monospace">중앙 경매 통로 (1F)</text>
+
+                <!-- 4 Cores -->
+                <g class="core-box" data-core="1">
+                  <rect x="30" y="26" width="76" height="32" rx="5" fill="#e2e8f0" stroke="#64748b"/>
+                  <text x="68" y="46" text-anchor="middle" fill="#334155" font-size="11" font-weight="600" font-family="JetBrains Mono">CORE 1</text>
+                </g>
+                <g class="core-box is-hit" data-core="2">
+                  <rect x="734" y="26" width="76" height="32" rx="5" fill="#e2e8f0" stroke="#64748b"/>
+                  <text x="772" y="46" text-anchor="middle" fill="#334155" font-size="11" font-weight="600" font-family="JetBrains Mono">CORE 2</text>
+                </g>
+                <g class="core-box" data-core="5">
+                  <rect x="30" y="222" width="76" height="32" rx="5" fill="#e2e8f0" stroke="#64748b"/>
+                  <text x="68" y="242" text-anchor="middle" fill="#334155" font-size="11" font-weight="600" font-family="JetBrains Mono">CORE 5</text>
+                </g>
+                <g class="core-box" data-core="6">
+                  <rect x="734" y="222" width="76" height="32" rx="5" fill="#e2e8f0" stroke="#64748b"/>
+                  <text x="772" y="242" text-anchor="middle" fill="#334155" font-size="11" font-weight="600" font-family="JetBrains Mono">CORE 6</text>
+                </g>
+
+                <!-- Sample Stalls -->
+                <g class="stall-box" data-stall="12">
+                  <rect x="148" y="36" width="64" height="44" rx="4" fill="#fef08a" stroke="#eab308"/>
+                  <text x="180" y="63" text-anchor="middle" fill="#1e293b" font-size="13" font-weight="700" font-family="JetBrains Mono">12</text>
+                </g>
+                <g class="stall-box" data-stall="24">
+                  <rect x="230" y="36" width="64" height="44" rx="4" fill="#fef08a" stroke="#eab308"/>
+                  <text x="262" y="63" text-anchor="middle" fill="#1e293b" font-size="13" font-weight="600" font-family="JetBrains Mono">24</text>
+                </g>
+                <g class="stall-box is-hit" data-stall="45">
+                  <rect x="570" y="36" width="68" height="44" rx="4" fill="#fef08a" stroke="#dc2626" stroke-width="2"/>
+                  <text x="604" y="63" text-anchor="middle" fill="#1e293b" font-size="13" font-weight="700" font-family="JetBrains Mono">45</text>
+                </g>
+                <g class="stall-box" data-stall="88">
+                  <rect x="176" y="196" width="68" height="44" rx="4" fill="#e9d5ff" stroke="#a855f7"/>
+                  <text x="210" y="223" text-anchor="middle" fill="#1e293b" font-size="13" font-weight="700" font-family="JetBrains Mono">88</text>
+                </g>
+                <g class="stall-box" data-stall="108">
+                  <rect x="590" y="196" width="68" height="44" rx="4" fill="#e9d5ff" stroke="#a855f7"/>
+                  <text x="624" y="223" text-anchor="middle" fill="#1e293b" font-size="13" font-weight="700" font-family="JetBrains Mono">108</text>
+                </g>
+              </svg>
+            </div>
+
+            <div class="banks-frame">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <strong style="font-size:14px;">분전반 차단기표 (2025년)</strong>
+                  <span class="mono" style="font-size:12px;color:var(--text-3)" id="corePanelName">LN-1-B1 · 코어 2</span>
+                </div>
+                <div class="chip-bar" id="coreTabs">
+                  <button class="filter-chip mono" type="button" data-core-tab="1" aria-pressed="false">코어 1</button>
+                  <button class="filter-chip mono" type="button" data-core-tab="2" aria-pressed="true">코어 2</button>
+                  <button class="filter-chip mono" type="button" data-core-tab="5" aria-pressed="false">코어 5</button>
+                  <button class="filter-chip mono" type="button" data-core-tab="6" aria-pressed="false">코어 6</button>
+                </div>
+              </div>
+              <div class="banks-grid" id="banksMount"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- ==================================================================
+           VIEW 4: 검침일지 (PC Dashboard)
+           ================================================================== -->
+      <main class="canvas" id="view-journal" hidden>
+        <div class="view-head">
+          <div>
+            <h1>전기실 검침일지 (2026년 12월)</h1>
+            <p>PC 자동 동기화 · 마지막 업로드 <span class="mono" style="color:var(--ok)">오늘 08:05</span> · 읽기 전용</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn-ghost" type="button" onclick="showToast('한 달 검침일지 인쇄 미리보기를 엽니다.')">한 달 인쇄</button>
+            <button class="btn-primary" type="button" onclick="showToast('12월 4일 검침일지 인쇄 화면을 엽니다.')">금일 인쇄</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">12월 전체 누계</span>
+            <span class="kpi-val">64,820 <small style="font-size:12px;color:var(--text-3)">kWh</small></span>
+            <span class="kpi-sub mono">12/01 ~ 12/04 (4일)</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">1계통 (본관·경매장)</span>
+            <span class="kpi-val">36,410 <small style="font-size:12px;color:var(--text-3)">kWh</small></span>
+            <span class="kpi-sub mono">전체의 56.2%</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">2계통 (저온·설비)</span>
+            <span class="kpi-val">28,410 <small style="font-size:12px;color:var(--text-3)">kWh</small></span>
+            <span class="kpi-sub mono">전체의 43.8%</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">점검 상태 (6항목)</span>
+            <span class="kpi-val" style="color:var(--ok)">양호 6/6</span>
+            <span class="kpi-sub mono">특이사항 없음</span>
+          </div>
+        </div>
+
+        <div class="jn-split">
+          <div class="list-frame">
+            <div class="list-group-head" style="justify-content:space-between;">
+              <span>2026년 12월 일별 사용량</span>
+              <span style="display:inline-flex;gap:10px;font-weight:400;font-size:11px;">
+                <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block;"></i>저장</span>
+                <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:6px;height:6px;border-radius:50%;background:var(--warn);display:inline-block;"></i>수정</span>
+                <span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:6px;height:6px;border-radius:50%;background:var(--text-3);display:inline-block;"></i>계산</span>
+              </span>
+            </div>
+            <div class="jn-cal-grid" id="jnCalGrid"></div>
+          </div>
+
+          <div class="list-frame">
+            <div class="list-group-head" style="justify-content:space-between;">
+              <span id="jnDetailTitle">2026-12-04 (금) 일일 전력량</span>
+              <span class="mono" style="color:var(--ok)">저장됨</span>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>계통</th>
+                  <th>시간대</th>
+                  <th class="num">금일 지침</th>
+                  <th class="num">일일 사용량</th>
+                  <th class="num">월 누계</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td rowspan="3" style="font-weight:600;border-right:1px solid var(--border-subtle);">1계통</td>
+                  <td>경부하</td>
+                  <td class="num">14,282.4</td>
+                  <td class="num">3,120</td>
+                  <td class="num">12,480</td>
+                </tr>
+                <tr>
+                  <td>중간부하</td>
+                  <td class="num">28,910.1</td>
+                  <td class="num">4,280</td>
+                  <td class="num">16,940</td>
+                </tr>
+                <tr class="is-override">
+                  <td>최대부하 (수정)</td>
+                  <td class="num">9,412.0</td>
+                  <td class="num">1,740</td>
+                  <td class="num">6,990</td>
+                </tr>
+                <tr>
+                  <td rowspan="3" style="font-weight:600;border-right:1px solid var(--border-subtle);">2계통</td>
+                  <td>경부하</td>
+                  <td class="num">11,054.8</td>
+                  <td class="num">2,410</td>
+                  <td class="num">9,610</td>
+                </tr>
+                <tr>
+                  <td>중간부하</td>
+                  <td class="num">19,320.5</td>
+                  <td class="num">3,320</td>
+                  <td class="num">13,180</td>
+                </tr>
+                <tr>
+                  <td>최대부하</td>
+                  <td class="num">6,880.2</td>
+                  <td class="num">1,410</td>
+                  <td class="num">5,620</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th colspan="3">전체 합계 (kWh)</th>
+                  <td class="num">16,280</td>
+                  <td class="num">64,820</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 1: 근무 달력 (3조 2교대)
+       ====================================================================== -->
+  <dialog class="v2-modal" id="calModal">
+    <div class="m-head">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <h2>2026년 12월 근무 달력</h2>
+        <span class="mono" style="font-size:11.5px;color:var(--text-3)">3조 2교대 (주주야야비비)</span>
+      </div>
+      <button class="icon-btn" type="button" data-close-modal aria-label="닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="m-body">
+      <div class="cal-grid" id="calGridMount"></div>
+      <div style="padding:12px;border-radius:var(--r-card);background:var(--bg-inset);border:1px solid var(--border);display:grid;gap:6px;" id="calDetailBox">
+        <strong style="font-size:13.5px;">12월 4일 금요일 근무</strong>
+        <div class="shift-w-row p1"><span class="dot"></span><span class="shift-w-name">담당자 1</span><span class="shift-pill is-day">주간 (08:30~18:00)</span></div>
+        <div class="shift-w-row p2"><span class="dot"></span><span class="shift-w-name">담당자 2</span><span class="shift-pill is-night">야간 (18:00~익일 08:30)</span></div>
+        <div class="shift-w-row p3"><span class="dot"></span><span class="shift-w-name">담당자 3</span><span class="shift-pill is-off">비번</span></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ======================================================================
+       MODAL 2: PDF 문서함 (Resend Two-Pane)
+       ====================================================================== -->
+  <dialog class="v2-modal is-wide" id="pdfModal">
+    <div class="m-head">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <h2>PDF 문서함</h2>
+        <span class="mono" style="font-size:11.5px;color:var(--text-3)">14개 문서 · 검산 / 맞춤병합 지원</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="btn-ghost" type="button" onclick="showToast('PDF 파일 업로드 창을 엽니다.')">업로드</button>
+        <button class="icon-btn" type="button" data-close-modal aria-label="닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="pdf-layout">
+      <div class="pdf-folders">
+        <button class="nav-item" type="button" aria-current="page"><span class="nav-label">전체 문서</span><span class="nav-badge">14</span></button>
+        <button class="nav-item" type="button"><span class="nav-label">자재 발주 · 기안</span><span class="nav-badge">6</span></button>
+        <button class="nav-item" type="button"><span class="nav-label">영수증 · 거래명세</span><span class="nav-badge">5</span></button>
+        <button class="nav-item" type="button"><span class="nav-label">전기안전 점검표</span><span class="nav-badge">3</span></button>
+      </div>
+      <div class="pdf-list">
+        <div class="pdf-row">
+          <span class="person-chip" style="--c:var(--accent)">P</span>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:500;font-size:13.5px;">2026-12_경매장_누전차단기_자재발주_기안문.pdf</div>
+            <div class="mono" style="font-size:11.5px;color:var(--text-3);">482 KB · 오늘 11:05 · 3페이지</div>
+          </div>
+          <button class="btn-ghost" type="button" onclick="showToast('영수증 검산 완료: 합계 금액 100% 일치')">검산</button>
+        </div>
+        <div class="pdf-row is-child">
+          <span class="person-chip" style="--c:var(--text-2)">표</span>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:500;font-size:13px;">구매자 표시본 — 2026-12_경매장_누전차단기.pdf</div>
+            <div class="mono" style="font-size:11px;color:var(--text-3);">495 KB · 자동 생성본</div>
+          </div>
+          <button class="btn-ghost" type="button" onclick="showToast('구매자 표시본 다운로드 시작')">열기</button>
+        </div>
+        <div class="pdf-row">
+          <span class="person-chip" style="--c:var(--accent)">P</span>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:500;font-size:13.5px;">지하1층_MCC_열화상_정기점검_결과보고서.pdf</div>
+            <div class="mono" style="font-size:11.5px;color:var(--text-3);">1.4 MB · 어제 17:10 · 6페이지</div>
+          </div>
+          <button class="btn-ghost" type="button" onclick="showToast('PDF 페이지 편집기를 엽니다.')">편집</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toastMsg"></span>
+    <button id="toastUndo" type="button" hidden>되돌리기</button>
+  </div>
+
+  <script>
+    /* ========================================================================
+       Interactive Prototype Data & Behavior (Self-Contained)
+       ======================================================================== */
+    const state = {
+      tasks: [
+        {
+          id: "t1", owner: "p1", text: "경매장 외등 타이머 동절기 시간 조정 (17:40 ON)",
+          photos: 2,
+          comments: [{ text: "시민박명 기준 17:42 확인 완료", time: "오늘 09:15" }]
+        },
+        {
+          id: "t2", owner: "p1", text: "지하 1층 MCC 판넬 열화상 점검 및 기록지 작성",
+          photos: 0,
+          comments: [{ text: "B상 접속부 정상 범위 38°C 측정", time: "어제 16:40" }]
+        },
+        { id: "t3", owner: "p1", text: "비상발전기 축전지 비중·전압 주간 점검", photos: 0, comments: [] },
+
+        {
+          id: "t4", owner: "p2", text: "중도매인 45번 콘센트 누전차단기 교체 및 코어 2 확인",
+          photos: 3,
+          comments: [{ text: "LN-1-B1 우측 7번 회로 정상 복구 완료", time: "오늘 10:20" }]
+        },
+        {
+          id: "t5", owner: "p2", text: "12월 전기자재 발주 기안문 PDF 맞춤 병합 및 검산",
+          photos: 0,
+          comments: [{ text: "세금계산서 공급가액·합계 100% 일치 확인", time: "오늘 11:05" }]
+        },
+        { id: "t6", owner: "p2", text: "수변전실 특고압 변압기 온도계·실리카겔 상태 확인", photos: 0, comments: [] },
+
+        {
+          id: "t7", owner: "common", text: "동절기 경매장 히터 가동 시간 공유 및 순찰",
+          expanded: true,
+          notes: { p1: "19:00 ON 타이머 및 1층 구역 확인", p2: "08:00 OFF 및 과열 차단 점검" }
+        },
+        {
+          id: "t8", owner: "common", text: "연말 전기안전관리자 정기검사 서류 취합",
+          expanded: false,
+          notes: { p2: "절연저항 측정표 스캔 완료" }
+        },
+
+        {
+          id: "t9", owner: "regular", text: "매주 월요일 비상조명등 및 유도등 점등 점검",
+          expanded: false,
+          assignees: ["p1", "p2"]
+        },
+        {
+          id: "t10", owner: "regular", text: "매월 말일 한전 검침일지 백업 및 월 누계 마감",
+          expanded: false,
+          assignees: ["p2"]
+        },
+
+        {
+          id: "t11", owner: "auction", text: "지상 1층 코어 5 (LN-1-E1) 중도매인 88번 신설 회로 라벨링",
+          photos: 1, expanded: false, assignees: ["p1"]
+        },
+        {
+          id: "t12", owner: "auction", text: "잔품처리장 바닥 트렌치 배선 커버 고정 보수",
+          photos: 0, expanded: false, assignees: ["p1", "p2"]
+        }
+      ],
+      done: [
+        { id: "d1", owner: "p1", text: "옥상 환기팬 마그네틱 스위치 접점 청소", date: "12/03 15:20" },
+        { id: "d2", owner: "p1", text: "경매장 남측 투광등 안정기 교체 (2개소)", date: "12/02 11:10" },
+        { id: "d3", owner: "p2", text: "11월 전기요금 검침 내역 및 월 누계 마감", date: "12/01 17:40" },
+        { id: "d4", owner: "common", text: "동절기 대비 분전반 단자 조임 합동 점검", date: "11/30 14:05" },
+        { id: "d5", owner: "auction", text: "중도매인 12번 콘센트 방수 커버 교체", date: "11/29 10:30" }
+      ],
+      trash: [
+        { id: "x1", owner: "p1", text: "임시 작업등 자재 확인 (중복 등록)", left: "27일 후 자동 삭제" },
+        { id: "x2", owner: "common", text: "지난달 소방 합동 훈련 안내문", left: "19일 후 자동 삭제" }
+      ],
+      contacts: [
+        { comp: "대한전기자재", name: "김철수 부장", cat: "자재", phone: "010-3412-8890", car: "82가 4512", memo: "차단기·케이블 당일 퀵 배송 가능" },
+        { comp: "성진조명상사", name: "이민호 대리", cat: "자재", phone: "010-7721-1042", car: "91나 2088", memo: "LED 투광등·안정기 거래처" },
+        { comp: "현대엘리베이터 A/S", name: "박지훈 기사", cat: "설비", phone: "010-5590-3321", car: "14다 7741", memo: "화물용 승강기 1~3호기 전담" },
+        { comp: "한일공조설비", name: "최성민 소장", cat: "설비", phone: "010-2844-6109", car: "78라 5102", memo: "저온창고 냉동기·MCC 연동" },
+        { comp: "한국전기안전공사", name: "강동지사 점검팀", cat: "안전", phone: "02-480-9114", car: "", memo: "정기검사 및 특고압 점검 문의" },
+        { comp: "한국전력공사 지사", name: "고압 계량팀", cat: "안전", phone: "02-123-4567", car: "", memo: "MOF 계량기 봉인·검침 문의" }
+      ],
+      contactFilter: "all",
+      search: "",
+      view: "board",
+      composingLane: null,
+      lastUndo: null,
+      activeCore: "2",
+      hitStall: "45"
+    };
+
+    const OWNERS = {
+      p1: { name: "이강현", short: "이", cls: "p1" },
+      p2: { name: "박영모", short: "박", cls: "p2" },
+      common: { name: "공통 업무", short: "공", cls: "pc" },
+      regular: { name: "정기 업무", short: "정", cls: "pr" },
+      auction: { name: "경매장", short: "경", cls: "pa" }
+    };
+
+    const BREAKERS = {
+      "1": {
+        panel: "LN-1-A1 · 코어 1",
+        left: [
+          { no: 1, who: "중12", label: "중12 콘센트", pillar: "A-2" },
+          { no: 2, who: "중14", label: "중14 냉장", pillar: "A-3" },
+          { no: 3, who: "중24", label: "중24 작업대", pillar: "A-5" },
+          { no: 4, who: "공용", label: "북측 출입구 전열", pillar: "A-1" }
+        ],
+        right: [
+          { no: 1, who: "중15", label: "중15 기본", pillar: "A-3" },
+          { no: 2, who: "중18", label: "중18 저울", pillar: "A-4" },
+          { no: 3, who: "중21", label: "중21 신설 20A", pillar: "A-5" },
+          { no: 4, who: "공용", label: "경매대 방송전원", pillar: "A-6" }
+        ]
+      },
+      "2": {
+        panel: "LN-1-B1 · 코어 2",
+        left: [
+          { no: 1, who: "중38", label: "중38 콘센트", pillar: "B-1" },
+          { no: 2, who: "중40", label: "중40 냉장고", pillar: "B-2" },
+          { no: 3, who: "중42", label: "중42 기본", pillar: "B-3" },
+          { no: 4, who: "공용", label: "동측 히터 제어", pillar: "B-5" }
+        ],
+        right: [
+          { no: 5, who: "중43", label: "중43 전열", pillar: "B-3" },
+          { no: 6, who: "중44", label: "중44 작업등", pillar: "B-4" },
+          { no: 7, who: "중45", label: "중45 신설 20A", pillar: "B-4" },
+          { no: 8, who: "중47", label: "중47 콘센트", pillar: "B-5" }
+        ]
+      },
+      "5": {
+        panel: "LN-1-E1 · 코어 5",
+        left: [
+          { no: 1, who: "중85", label: "중85 잔품장", pillar: "E-1" },
+          { no: 2, who: "중88", label: "중88 신설 회로", pillar: "E-2" },
+          { no: 3, who: "중91", label: "중91 콘센트", pillar: "E-3" }
+        ],
+        right: [
+          { no: 1, who: "중86", label: "중86 저울전원", pillar: "E-2" },
+          { no: 2, who: "중90", label: "중90 기본", pillar: "E-3" },
+          { no: 3, who: "공용", label: "남서측 트렌치", pillar: "E-4" }
+        ]
+      },
+      "6": {
+        panel: "LN-1-F1 · 코어 6",
+        left: [
+          { no: 1, who: "중105", label: "중105 콘센트", pillar: "F-1" },
+          { no: 2, who: "중108", label: "중108 신설 20A", pillar: "F-3" },
+          { no: 3, who: "중112", label: "중112 기본", pillar: "F-4" }
+        ],
+        right: [
+          { no: 1, who: "중106", label: "중106 냉장", pillar: "F-2" },
+          { no: 2, who: "중110", label: "중110 전열", pillar: "F-3" },
+          { no: 3, who: "공용", label: "하역장 투광등", pillar: "F-5" }
+        ]
+      }
+    };
+
+    const STALL_MAP = {
+      "12": { core: "1", side: "좌측 1번", label: "중12 콘센트", pillar: "A-2" },
+      "24": { core: "1", side: "좌측 3번", label: "중24 작업대", pillar: "A-5" },
+      "45": { core: "2", side: "우측 7번", label: "중45 신설 20A", pillar: "B-4" },
+      "88": { core: "5", side: "좌측 2번", label: "중88 신설 회로", pillar: "E-2" },
+      "108": { core: "6", side: "좌측 2번", label: "중108 신설 20A", pillar: "F-3" }
+    };
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[m]));
+    }
+
+    /* ---------------- Toast ---------------- */
+    let toastTimer;
+    function showToast(msg, undoFn) {
+      const el = document.getElementById("toast");
+      const btn = document.getElementById("toastUndo");
+      document.getElementById("toastMsg").textContent = msg;
+      state.lastUndo = undoFn || null;
+      btn.hidden = !undoFn;
+      el.classList.add("is-open");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("is-open"), 4000);
+    }
+    document.getElementById("toastUndo").addEventListener("click", () => {
+      if (state.lastUndo) state.lastUndo();
+      document.getElementById("toast").classList.remove("is-open");
+    });
+
+    /* ---------------- Render Board ---------------- */
+    function renderBoard() {
+      const q = state.search.trim().toLowerCase();
+      const lanes = ["p1", "p2", "common", "regular", "auction"];
+
+      let totalActive = 0;
+      lanes.forEach(laneId => {
+        const container = document.getElementById(`lane-${laneId}`);
+        const list = state.tasks.filter(t => {
+          if (t.owner !== laneId) return false;
+          if (!q) return true;
+          const inText = t.text.toLowerCase().includes(q);
+          const inComments = (t.comments || []).some(c => c.text.toLowerCase().includes(q));
+          return inText || inComments;
+        });
+        totalActive += list.length;
+
+        const badge = document.querySelector(`[data-count-for="${laneId}"]`);
+        if (badge) badge.textContent = list.length;
+
+        let html = "";
+        if (state.composingLane === laneId) {
+          html += `
+            <form class="quick-composer" data-compose-form="${laneId}">
+              <input type="text" placeholder="새 업무 입력 후 Enter…" autofocus required>
+              <button class="btn-primary" style="height:26px;padding:0 9px;font-size:12px;" type="submit">추가</button>
+            </form>
+          `;
+        }
+
+        if (!list.length && state.composingLane !== laneId) {
+          html += `<p style="margin:18px 0;text-align:center;font-size:12.5px;color:var(--text-3);">표시할 업무가 없습니다</p>`;
+        }
+
+        list.forEach(t => {
+          const isShared = laneId === "common" || laneId === "regular" || laneId === "auction";
+          const ownerCls = OWNERS[laneId].cls;
+          const commentsHtml = (t.comments && t.comments.length) ? `
+            <div class="card-comments">
+              ${t.comments.map(c => `
+                <div class="comment-row">
+                  <span>${escapeHtml(c.text)}</span>
+                  <span class="comment-time">${escapeHtml(c.time)}</span>
+                </div>
+              `).join("")}
+            </div>
+          ` : "";
+
+          // Meta footer (photos + dots/assignees)
+          let metaBits = "";
+          if (t.photos) {
+            metaBits += `<span class="meta-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 15l-5-5-6 6"/></svg>사진 ${t.photos}</span>`;
+          }
+          if (laneId === "common" && t.notes && !t.expanded) {
+            const dots = Object.keys(t.notes).filter(k => t.notes[k]).map(k => `<span class="dot ${OWNERS[k].cls}" title="${OWNERS[k].name} 메모 있음"></span>`).join("");
+            if (dots) metaBits += `<span class="mini-dots">${dots}</span>`;
+          }
+          if ((laneId === "regular" || laneId === "auction") && t.assignees && t.assignees.length) {
+            metaBits += `<span class="mini-dots">${t.assignees.map(pid => `<span class="mini-av ${OWNERS[pid].cls}" title="${OWNERS[pid].name}">${OWNERS[pid].short}</span>`).join("")}</span>`;
+          }
+          const metaHtml = metaBits ? `<div class="card-meta">${metaBits}</div>` : "";
+
+          // Drawer (common notes or assignee toggles)
+          let drawerHtml = "";
+          if (isShared && t.expanded) {
+            if (laneId === "common") {
+              drawerHtml = `
+                <div class="card-drawer">
+                  ${["p1", "p2"].map(pid => `
+                    <div class="person-line ${OWNERS[pid].cls}">
+                      <span class="mini-av">${OWNERS[pid].short}</span>
+                      <input type="text" data-note-task="${t.id}" data-note-person="${pid}" value="${escapeHtml(t.notes?.[pid] || "")}" placeholder="${OWNERS[pid].name} 메모 입력…">
+                    </div>
+                  `).join("")}
+                </div>
+              `;
+            } else {
+              drawerHtml = `
+                <div class="card-drawer">
+                  <div class="assignee-chips">
+                    ${["p1", "p2"].map(pid => {
+                      const on = (t.assignees || []).includes(pid);
+                      return `<button class="asgn-toggle ${OWNERS[pid].cls}" type="button" data-asgn-task="${t.id}" data-asgn-person="${pid}" aria-pressed="${on}">
+                        <span class="dot"></span>${OWNERS[pid].name}
+                      </button>`;
+                    }).join("")}
+                  </div>
+                </div>
+              `;
+            }
+          }
+
+          html += `
+            <div class="card ${ownerCls} ${isShared ? "has-disclose" : ""}" data-card="${t.id}">
+              <span class="grip" title="드래그하여 이동">
+                <svg viewBox="0 0 12 16" fill="currentColor"><circle cx="3.5" cy="3" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="3.5" cy="8" r="1.2"/><circle cx="8.5" cy="8" r="1.2"/><circle cx="3.5" cy="13" r="1.2"/><circle cx="8.5" cy="13" r="1.2"/></svg>
+              </span>
+              <p class="card-title">${escapeHtml(t.text)}</p>
+              <div class="card-right">
+                ${isShared ? `
+                  <button class="disclose-btn" type="button" data-toggle-card="${t.id}" aria-expanded="${Boolean(t.expanded)}" title="${laneId === "common" ? "인별 메모 펼치기" : "담당자 지정"}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+                  </button>
+                ` : ""}
+              </div>
+              <div class="card-actions" aria-label="빠른 도구">
+                <button class="act-btn" type="button" data-comment-card="${t.id}" title="코멘트 추가">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.5 7.3L3 20l1.3-4.6A8.4 8.4 0 1 1 21 11.5z"/></svg>
+                </button>
+                <button class="act-btn is-done" type="button" data-done-card="${t.id}" title="완료 처리">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </button>
+                <button class="act-btn is-del" type="button" data-del-card="${t.id}" title="휴지통으로 이동">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+              ${commentsHtml}
+              ${metaHtml}
+              ${drawerHtml}
+            </div>
+          `;
+        });
+        container.innerHTML = html;
+      });
+
+      document.getElementById("badgeActive").textContent = state.tasks.length;
+      document.getElementById("badgeDone").textContent = state.done.length;
+      document.getElementById("badgeTrash").textContent = state.trash.length;
+      bindCardSpotlight();
+    }
+
+    /* Framer-style subtle mouse spotlight on cards */
+    function bindCardSpotlight() {
+      document.querySelectorAll(".card").forEach(card => {
+        card.addEventListener("mousemove", e => {
+          const r = card.getBoundingClientRect();
+          card.style.setProperty("--mx", `${e.clientX - r.left}px`);
+          card.style.setProperty("--my", `${e.clientY - r.top}px`);
+        });
+      });
+    }
+
+    /* ---------------- Render Contacts ---------------- */
+    function renderContacts() {
+      const grid = document.getElementById("contactGrid");
+      const list = state.contactFilter === "all"
+        ? state.contacts
+        : state.contacts.filter(c => c.cat === state.contactFilter);
+      grid.innerHTML = list.map(c => `
+        <div class="contact-card">
+          <div class="c-top">
+            <span class="c-comp">${escapeHtml(c.comp)}</span>
+            <span class="c-cat">${escapeHtml(c.cat)}</span>
+          </div>
+          <div class="c-person">${escapeHtml(c.name)}</div>
+          <div class="c-meta">
+            <a class="c-phone" href="tel:${c.phone.replace(/-/g, "")}">${escapeHtml(c.phone)}</a>
+            ${c.car ? `<span class="c-car">${escapeHtml(c.car)}</span>` : ""}
+          </div>
+          ${c.memo ? `<p class="c-memo">${escapeHtml(c.memo)}</p>` : ""}
+        </div>
+      `).join("");
+    }
+
+    /* ---------------- Render Done & Trash ---------------- */
+    function renderDoneOrTrash(mode) {
+      const isTrash = mode === "trash";
+      document.getElementById("doneViewTitle").textContent = isTrash ? "휴지통" : "완료된 업무";
+      document.getElementById("doneViewSub").textContent = isTrash
+        ? "삭제된 업무는 30일 보관 후 자동 영구 삭제됩니다."
+        : "체크한 업무가 담당자별로 정리됩니다. 되돌리기로 즉시 보드에 복원할 수 있습니다.";
+      const sw = document.getElementById("switchTrashBtn");
+      sw.textContent = isTrash ? "완료 목록으로" : `휴지통 보기 (${state.trash.length})`;
+
+      const mount = document.getElementById("doneListMount");
+      if (isTrash) {
+        mount.innerHTML = `
+          <div class="list-frame">
+            <div class="list-group-head">휴지통 항목 · ${state.trash.length}건</div>
+            ${state.trash.map(t => `
+              <div class="list-row">
+                <span class="mini-av ${OWNERS[t.owner].cls}">${OWNERS[t.owner].short}</span>
+                <span class="list-title">${escapeHtml(t.text)}</span>
+                <span class="list-date">${escapeHtml(t.left)}</span>
+                <button class="btn-ghost" type="button" data-restore-trash="${t.id}">복구</button>
+              </div>
+            `).join("") || `<p style="padding:20px;text-align:center;color:var(--text-3);margin:0;">휴지통이 비어 있습니다.</p>`}
+          </div>
+        `;
+        return;
+      }
+
+      const groups = ["p1", "p2", "common", "auction"];
+      mount.innerHTML = groups.map(oid => {
+        const rows = state.done.filter(d => d.owner === oid);
+        if (!rows.length) return "";
+        return `
+          <div class="list-frame ${OWNERS[oid].cls}">
+            <div class="list-group-head">
+              <span class="dot"></span>
+              <span>${OWNERS[oid].name}</span>
+              <span class="count-pill" style="margin-left:auto;">${rows.length}</span>
+            </div>
+            ${rows.map(r => `
+              <div class="list-row">
+                <span class="done-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                <span class="list-title">${escapeHtml(r.text)}</span>
+                <span class="list-date">${escapeHtml(r.date)}</span>
+                <button class="btn-ghost" type="button" data-undo-done="${r.id}">되돌리기</button>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }).join("");
+    }
+
+    /* ---------------- Render Auction Breakers ---------------- */
+    function renderAuction() {
+      const coreData = BREAKERS[state.activeCore];
+      document.getElementById("corePanelName").textContent = coreData.panel;
+      document.querySelectorAll("[data-core-tab]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.coreTab === state.activeCore));
+      });
+      document.querySelectorAll(".core-box").forEach(el => {
+        el.classList.toggle("is-hit", el.dataset.core === state.activeCore);
+      });
+      document.querySelectorAll(".stall-box").forEach(el => {
+        el.classList.toggle("is-hit", el.dataset.stall === state.hitStall);
+      });
+
+      const hitInfo = STALL_MAP[state.hitStall];
+      const banner = document.getElementById("breakerBanner");
+      if (hitInfo) {
+        banner.innerHTML = `
+          <strong class="mono">중${state.hitStall}</strong>
+          <span class="mono">코어 ${hitInfo.core} · ${BREAKERS[hitInfo.core].panel.split(" · ")[0]} · ${hitInfo.side}</span>
+          <span style="color:var(--text-2)">이름표: ${hitInfo.label} · 기둥 ${hitInfo.pillar}</span>
+        `;
+      }
+
+      const renderBank = (title, rows) => `
+        <div class="bank-box">
+          <div class="bank-head"><span>${title}</span><span class="mono">${rows.length}회로</span></div>
+          ${rows.map(r => `
+            <div class="bank-row ${r.who === "중" + state.hitStall ? "is-hit" : ""}">
+              <span class="mono" style="color:var(--text-3);text-align:right;">${r.no}</span>
+              ${r.who.startsWith("중")
+                ? `<button class="who-btn" type="button" data-pick-stall="${r.who.slice(1)}">${r.who}</button>`
+                : `<span style="font-size:12px;color:var(--text-2);text-align:center;">${r.who}</span>`}
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.label}</span>
+              <span class="mono" style="font-size:11.5px;color:var(--warn);">${r.pillar}</span>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      document.getElementById("banksMount").innerHTML =
+        renderBank("좌측 뱅크", coreData.left) + renderBank("우측 뱅크", coreData.right);
+    }
+
+    function focusStall(num) {
+      const clean = String(num).replace(/[^0-9]/g, "");
+      if (!STALL_MAP[clean]) return;
+      state.hitStall = clean;
+      state.activeCore = STALL_MAP[clean].core;
+      document.getElementById("stallSearch").value = clean;
+      renderAuction();
+    }
+
+    /* ---------------- Render Journal Calendar ---------------- */
+    function renderJournalCal() {
+      const wds = ["일", "월", "화", "수", "목", "금", "토"];
+      const sampleDays = [
+        { d: 1, kwh: "16,120", st: "var(--ok)" },
+        { d: 2, kwh: "16,380", st: "var(--ok)" },
+        { d: 3, kwh: "16,040", st: "var(--warn)" },
+        { d: 4, kwh: "16,280", st: "var(--ok)", sel: true }
+      ];
+      let html = wds.map(w => `<div class="jn-wd">${w}</div>`).join("");
+      // Dec 2026 starts Tuesday (2 blanks)
+      html += `<div></div><div></div>`;
+      for (let d = 1; d <= 14; d++) {
+        const info = sampleDays.find(x => x.d === d);
+        html += `
+          <button class="jn-cell ${info?.sel ? "is-sel" : ""}" type="button" data-jn-day="${d}" ${info ? "" : 'style="opacity:0.45"'}>
+            <span class="dnum">${d}</span>
+            ${info ? `<span class="status-dot" style="background:${info.st}"></span><span class="dkwh">${info.kwh}</span>` : `<span class="dkwh">—</span>`}
+          </button>
+        `;
+      }
+      document.getElementById("jnCalGrid").innerHTML = html;
+    }
+
+    /* ---------------- Render Shift Calendar Modal ---------------- */
+    function renderShiftModal() {
+      const wds = ["일", "월", "화", "수", "목", "금", "토"];
+      const cycle = ["주", "주", "야", "야", "비", "비"];
+      let html = wds.map(w => `<div class="jn-wd">${w}</div>`).join("");
+      html += `<div></div><div></div>`;
+      for (let d = 1; d <= 31; d++) {
+        const s1 = cycle[(d + 5) % 6];
+        const s2 = cycle[(d + 3) % 6];
+        const s3 = cycle[(d + 1) % 6];
+        const cls = s => s === "주" ? "s-d" : s === "야" ? "s-n" : "s-o";
+        html += `
+          <button class="cal-day ${d === 4 ? "is-today" : ""}" type="button" data-cal-day="${d}" data-s="${s1},${s2},${s3}">
+            <span class="dn">${d}</span>
+            <div class="cal-dots">
+              <span class="p1 ${cls(s1)}">${s1}</span>
+              <span class="p2 ${cls(s2)}">${s2}</span>
+              <span class="p3 ${cls(s3)}">${s3}</span>
+            </div>
+          </button>
+        `;
+      }
+      document.getElementById("calGridMount").innerHTML = html;
+    }
+
+    /* ---------------- View Switching ---------------- */
+    function switchView(v) {
+      state.view = v;
+      document.getElementById("view-board").hidden = v !== "board";
+      document.getElementById("view-done").hidden = !(v === "done" || v === "trash");
+      document.getElementById("view-map").hidden = v !== "map";
+      document.getElementById("view-journal").hidden = v !== "journal";
+
+      document.querySelectorAll("[data-view]").forEach(btn => {
+        btn.setAttribute("aria-current", btn.dataset.view === v ? "page" : "false");
+      });
+
+      if (v === "done" || v === "trash") renderDoneOrTrash(v);
+      if (v === "map") renderAuction();
+      document.getElementById("shell").classList.remove("is-mobile-open");
+    }
+
+    /* ---------------- Event Delegation ---------------- */
+    document.addEventListener("click", e => {
+      const navBtn = e.target.closest("[data-view]");
+      if (navBtn) return switchView(navBtn.dataset.view);
+
+      const addBtn = e.target.closest("[data-add-lane]");
+      if (addBtn) {
+        state.composingLane = state.composingLane === addBtn.dataset.addLane ? null : addBtn.dataset.addLane;
+        renderBoard();
+        return;
+      }
+
+      const togBtn = e.target.closest("[data-toggle-card]");
+      if (togBtn) {
+        const task = state.tasks.find(t => t.id === togBtn.dataset.toggleCard);
+        if (task) { task.expanded = !task.expanded; renderBoard(); }
+        return;
+      }
+
+      const asgnBtn = e.target.closest("[data-asgn-task]");
+      if (asgnBtn) {
+        const task = state.tasks.find(t => t.id === asgnBtn.dataset.asgnTask);
+        const pid = asgnBtn.dataset.asgnPerson;
+        if (task) {
+          task.assignees = task.assignees || [];
+          task.assignees = task.assignees.includes(pid)
+            ? task.assignees.filter(x => x !== pid)
+            : [...task.assignees, pid];
+          renderBoard();
+        }
+        return;
+      }
+
+      const doneBtn = e.target.closest("[data-done-card]");
+      if (doneBtn) {
+        const idx = state.tasks.findIndex(t => t.id === doneBtn.dataset.doneCard);
+        if (idx > -1) {
+          const [removed] = state.tasks.splice(idx, 1);
+          const doneObj = { id: "d_" + Date.now(), owner: removed.owner, text: removed.text, date: "방금 전" };
+          state.done.unshift(doneObj);
+          renderBoard();
+          showToast(`완료 처리됨: ${removed.text}`, () => {
+            state.done = state.done.filter(d => d.id !== doneObj.id);
+            state.tasks.splice(idx, 0, removed);
+            renderBoard();
+          });
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-del-card]");
+      if (delBtn) {
+        const idx = state.tasks.findIndex(t => t.id === delBtn.dataset.delCard);
+        if (idx > -1) {
+          const [removed] = state.tasks.splice(idx, 1);
+          const tr = { id: "x_" + Date.now(), owner: removed.owner, text: removed.text, left: "30일 후 자동 삭제" };
+          state.trash.unshift(tr);
+          renderBoard();
+          showToast("휴지통으로 이동했습니다.", () => {
+            state.trash = state.trash.filter(x => x.id !== tr.id);
+            state.tasks.splice(idx, 0, removed);
+            renderBoard();
+          });
+        }
+        return;
+      }
+
+      const cmtBtn = e.target.closest("[data-comment-card]");
+      if (cmtBtn) {
+        const task = state.tasks.find(t => t.id === cmtBtn.dataset.commentCard);
+        const msg = prompt("새 코멘트 입력:");
+        if (task && msg && msg.trim()) {
+          task.comments = task.comments || [];
+          task.comments.push({ text: msg.trim(), time: "방금" });
+          renderBoard();
+        }
+        return;
+      }
+
+      const undoDone = e.target.closest("[data-undo-done]");
+      if (undoDone) {
+        const idx = state.done.findIndex(d => d.id === undoDone.dataset.undoDone);
+        if (idx > -1) {
+          const [item] = state.done.splice(idx, 1);
+          state.tasks.unshift({ id: "t_" + Date.now(), owner: item.owner, text: item.text, photos: 0, comments: [] });
+          renderBoard();
+          renderDoneOrTrash("done");
+          showToast("진행 중 보드로 되돌렸습니다.");
+        }
+        return;
+      }
+
+      const restoreTrash = e.target.closest("[data-restore-trash]");
+      if (restoreTrash) {
+        const idx = state.trash.findIndex(x => x.id === restoreTrash.dataset.restoreTrash);
+        if (idx > -1) {
+          const [item] = state.trash.splice(idx, 1);
+          state.tasks.unshift({ id: "t_" + Date.now(), owner: item.owner, text: item.text, photos: 0, comments: [] });
+          renderBoard();
+          renderDoneOrTrash("trash");
+          showToast("휴지통에서 복구했습니다.");
+        }
+        return;
+      }
+
+      const catChip = e.target.closest("[data-cat]");
+      if (catChip) {
+        state.contactFilter = catChip.dataset.cat;
+        document.querySelectorAll("[data-cat]").forEach(b => b.setAttribute("aria-pressed", String(b === catChip)));
+        renderContacts();
+        return;
+      }
+
+      const stallChip = e.target.closest("[data-stall], [data-pick-stall]");
+      if (stallChip) {
+        focusStall(stallChip.dataset.stall || stallChip.dataset.pickStall);
+        return;
+      }
+
+      const coreTab = e.target.closest("[data-core-tab]");
+      if (coreTab) {
+        state.activeCore = coreTab.dataset.coreTab;
+        renderAuction();
+        return;
+      }
+
+      const jnDay = e.target.closest("[data-jn-day]");
+      if (jnDay && Number(jnDay.dataset.jnDay) <= 4) {
+        document.querySelectorAll(".jn-cell").forEach(c => c.classList.remove("is-sel"));
+        jnDay.classList.add("is-sel");
+        document.getElementById("jnDetailTitle").textContent = `2026-12-0${jnDay.dataset.jnDay} 일일 전력량`;
+        return;
+      }
+
+      const calDay = e.target.closest("[data-cal-day]");
+      if (calDay) {
+        document.querySelectorAll(".cal-day").forEach(c => c.classList.remove("is-today"));
+        calDay.classList.add("is-today");
+        const [s1, s2, s3] = calDay.dataset.s.split(",");
+        const desc = s => s === "주" ? "주간 (08:30~18:00)" : s === "야" ? "야간 (18:00~익일 08:30)" : "비번";
+        const pcls = s => s === "주" ? "is-day" : s === "야" ? "is-night" : "is-off";
+        document.getElementById("calDetailBox").innerHTML = `
+          <strong style="font-size:13.5px;">12월 ${calDay.dataset.calDay}일 근무</strong>
+          <div class="shift-w-row p1"><span class="dot"></span><span class="shift-w-name">담당자 1</span><span class="shift-pill ${pcls(s1)}">${desc(s1)}</span></div>
+          <div class="shift-w-row p2"><span class="dot"></span><span class="shift-w-name">담당자 2</span><span class="shift-pill ${pcls(s2)}">${desc(s2)}</span></div>
+          <div class="shift-w-row p3"><span class="dot"></span><span class="shift-w-name">담당자 3</span><span class="shift-pill ${pcls(s3)}">${desc(s3)}</span></div>
+        `;
+        return;
+      }
+
+      if (e.target.closest("[data-close-modal]")) {
+        e.target.closest("dialog").close();
+      }
+    });
+
+    document.addEventListener("submit", e => {
+      const form = e.target.closest("[data-compose-form]");
+      if (!form) return;
+      e.preventDefault();
+      const input = form.querySelector("input");
+      const text = input.value.trim();
+      if (!text) return;
+      const laneId = form.dataset.composeForm;
+      state.tasks.unshift({
+        id: "t_" + Date.now(),
+        owner: laneId,
+        text,
+        photos: 0,
+        comments: [],
+        notes: laneId === "common" ? {} : undefined,
+        assignees: (laneId === "regular" || laneId === "auction") ? ["p1"] : undefined
+      });
+      state.composingLane = null;
+      renderBoard();
+      showToast(`${OWNERS[laneId].name}에 새 업무를 추가했습니다.`);
+    });
+
+    document.addEventListener("input", e => {
+      if (e.target.dataset.noteTask) {
+        const task = state.tasks.find(t => t.id === e.target.dataset.noteTask);
+        if (task) {
+          task.notes = task.notes || {};
+          task.notes[e.target.dataset.notePerson] = e.target.value;
+        }
+      }
+    });
+
+    /* Controls */
+    document.getElementById("quickSearch").addEventListener("input", e => {
+      state.search = e.target.value;
+      if (state.view !== "board") switchView("board");
+      renderBoard();
+    });
+
+    document.getElementById("stallSearch").addEventListener("input", e => {
+      focusStall(e.target.value);
+    });
+
+    document.getElementById("switchTrashBtn").addEventListener("click", () => {
+      switchView(state.view === "trash" ? "done" : "trash");
+    });
+
+    document.getElementById("globalAddBtn").addEventListener("click", () => {
+      if (state.view !== "board") switchView("board");
+      state.composingLane = "p1";
+      renderBoard();
+    });
+
+    document.getElementById("contactsToggle").addEventListener("click", function () {
+      const body = document.getElementById("contactsBody");
+      const open = this.getAttribute("aria-expanded") === "true";
+      this.setAttribute("aria-expanded", String(!open));
+      body.hidden = open;
+      document.getElementById("contactsToggleHint").textContent = open ? "펼치기" : "접기";
+    });
+
+    /* Sidebar Toggle (Desktop Collapse / Mobile Drawer) */
+    function toggleSidebar() {
+      const shell = document.getElementById("shell");
+      if (window.innerWidth <= 860) {
+        shell.classList.toggle("is-mobile-open");
+      } else {
+        shell.classList.toggle("is-collapsed");
+      }
+    }
+    document.getElementById("sbToggle").addEventListener("click", toggleSidebar);
+    document.getElementById("sbCloseMobile").addEventListener("click", toggleSidebar);
+    document.getElementById("sbScrim").addEventListener("click", () => {
+      document.getElementById("shell").classList.remove("is-mobile-open");
+    });
+
+    /* Theme Toggle */
+    function setTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      document.getElementById("btnDark").setAttribute("aria-pressed", String(theme === "dark"));
+      document.getElementById("btnLight").setAttribute("aria-pressed", String(theme === "light"));
+    }
+    document.getElementById("btnDark").addEventListener("click", () => setTheme("dark"));
+    document.getElementById("btnLight").addEventListener("click", () => setTheme("light"));
+
+    /* Modals */
+    const calModal = document.getElementById("calModal");
+    const pdfModal = document.getElementById("pdfModal");
+    ["dateTrigger", "openCalSidebar", "shiftWidgetBtn"].forEach(id => {
+      document.getElementById(id).addEventListener("click", () => calModal.showModal());
+    });
+    document.getElementById("openPdfSidebar").addEventListener("click", () => pdfModal.showModal());
+    document.getElementById("openAlbumSidebar").addEventListener("click", () => showToast("사진첩 모달도 동일한 1px 헤어라인 셸로 통일됩니다."));
+    document.getElementById("acctBtn").addEventListener("click", () => showToast("내 계정 설정 (박영모 · 최고 관리자)"));
+
+    /* Keyboard Shortcuts: [ sidebar, / search */
+    document.addEventListener("keydown", e => {
+      if (e.target.matches("input, textarea")) return;
+      if (e.key === "[") { e.preventDefault(); toggleSidebar(); }
+      if (e.key === "/") { e.preventDefault(); document.getElementById("quickSearch").focus(); }
+    });
+
+    /* Init */
+    const initTheme = new URLSearchParams(location.search).get("theme");
+    if (initTheme === "light" || initTheme === "dark") setTheme(initTheme);
+    renderBoard();
+    renderContacts();
+    renderJournalCal();
+    renderShiftModal();
+  </script>
+</body>
+</html>

@@ -2759,7 +2759,7 @@ button.app-name:not(:disabled):hover { background: var(--card-surface); }
   background: var(--card-surface);
   border: 1px solid var(--separator);
   box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
-  overflow: hidden;
+  overflow: visible;
   transition: transform var(--snap) var(--ease), background-color 0.16s var(--ease), border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
 }
 /* 2px refined inset status bar */
@@ -2777,12 +2777,15 @@ button.app-name:not(:disabled):hover { background: var(--card-surface); }
   content: "";
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   pointer-events: none;
   opacity: 0;
   background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), var(--spot), transparent 72%);
   transition: opacity 0.2s var(--ease);
 }
-.note:hover {
+.note:hover,
+.note:focus-within {
+  z-index: 4;
   background: var(--bg-card-hover);
   border-color: var(--border-strong);
 }
@@ -2839,8 +2842,11 @@ button.app-name:not(:disabled):hover { background: var(--card-surface); }
 
 @media (hover: hover) and (pointer: fine) {
   .note-tools {
-    top: 7px;
-    right: 7px;
+    grid-column: auto;
+    grid-row: auto;
+    z-index: 6;
+    top: 6px;
+    right: 6px;
     padding: 2px;
     border-radius: 7px;
     background: var(--bg-toolbar);
@@ -2849,7 +2855,7 @@ button.app-name:not(:disabled):hover { background: var(--card-surface); }
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-float);
   }
-  .note:has(.disclose) .note-tools { right: 38px; }
+  .note:has(.disclose) .note-tools { right: 40px; }
   .tool { width: 27px; height: 27px; border-radius: 5px; }
   .note .tool:hover { background: var(--bg-card-hover); }
 }

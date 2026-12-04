@@ -42,11 +42,23 @@ export function showLogin({ message = "" } = {}) {
     const err = h("p", { class: "login-error", role: "alert" }, message);
     const user = h("input", { class: "contact-input login-input", name: "username", autocomplete: "username", autocapitalize: "off", spellcheck: "false", placeholder: "아이디", "aria-label": "아이디", required: true });
     const pass = h("input", { class: "contact-input login-input", name: "password", type: "password", autocomplete: "current-password", placeholder: "비밀번호", "aria-label": "비밀번호", required: true });
+    const eyeBtn = h("button", {
+      class: "pw-toggle", type: "button", "aria-label": "비밀번호 보기", "aria-pressed": "false",
+      onClick: () => {
+        const show = pass.type === "password";
+        pass.type = show ? "text" : "password";
+        eyeBtn.setAttribute("aria-pressed", String(show));
+        eyeBtn.setAttribute("aria-label", show ? "비밀번호 숨기기" : "비밀번호 보기");
+        eyeBtn.replaceChildren(icon(show ? "eye-off" : "eye", 18));
+        pass.focus({ preventScroll: true });
+      },
+    }, icon("eye", 18));
+    const passWrap = h("div", { class: "pw-field" }, pass, eyeBtn);
     const submit = h("button", { class: "login-submit", type: "submit" }, "로그인");
     const form = h("form", { class: "login-card", novalidate: true },
       h("p", { class: "login-brand" }, h("span", { class: "app-mark", "aria-hidden": "true" }), "업무 보드"),
       h("h1", { class: "login-title" }, "로그인"),
-      user, pass, err, submit);
+      user, passWrap, err, submit);
     const screen = h("div", { class: "login-screen" }, form);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();

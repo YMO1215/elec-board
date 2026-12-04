@@ -210,11 +210,6 @@ function dayDetail() {
       hasReading
         ? `엑셀 입력값 = ${d.readAt ?? ""} 환산지침 (일일 사용량 = (금일 지침 − 전일 지침) × 배율)`
         : "엑셀 입력값(금일 지침)은 전기실 PC의 검침일지 프로그램을 업데이트하면 표시됩니다"),
-    h("h4", {}, "점검 결과"),
-    h("div", { class: "jn-table-wrap" }, h("table", { class: "jn-table jn-inspect" },
-      h("colgroup", {}, h("col", { class: "c-item" }), h("col", { class: "c-result" }), h("col", { class: "c-note" })),
-      h("thead", {}, h("tr", {}, h("th", {}, "항목"), h("th", {}, "결과"), h("th", {}, "비고"))),
-      h("tbody", {}, (d.inspect ?? []).map((x) => h("tr", { class: x.result && x.result !== "양호" ? "is-bad" : "" }, h("td", {}, x.item), h("td", {}, x.result || ""), h("td", {}, x.note || "")))))),
     h("p", { class: "jn-note" }, "수정은 전기실 PC의 검침일지 프로그램에서 합니다."));
 }
 

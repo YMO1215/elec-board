@@ -27,6 +27,7 @@ import { deletePhotoFiles, fetchPhoto, fileSafe, photoName, photoSrc, saveBlob, 
 import { makeZip } from "./zip.js";
 import { SITE, fetchTwilight, twilightText } from "./twilight.js";
 import { renderAuctionMap } from "./auctionview.js";
+import { renderElecMap } from "./elecview.js";
 import { renderJournal } from "./journalview.js";
 import { fetchUsage, formatBytes, usageEl } from "./usage.js";
 import { ensureLogin, logout, openAccount, renewSession, showLogin } from "./account.js";
@@ -69,8 +70,8 @@ function setContactsOpen(open) {
 }
 let contactFilter = "all"; // all | none | <category id>
 let dragging = false;
-const viewFromHash = () => ({ "#trash": "trash", "#done": "done", "#map": "map", "#journal": "journal" }[location.hash] ?? "board");
-let view = viewFromHash(); // board | done | trash (trash lives inside the 완료 screen) | map (경매장 배치도)
+const viewFromHash = () => ({ "#trash": "trash", "#done": "done", "#map": "map", "#elec": "elec", "#journal": "journal" }[location.hash] ?? "board");
+let view = viewFromHash(); // board | done | trash | map (경매장) | elec (전등·전열 도면) | journal (검침일지)
 
 /** Optional board key: open the board once with `#k=<key>` and it is remembered. */
 function readKey() {
@@ -2270,32 +2271,42 @@ function render() {
   if (view === "journal" && !journalAllowed()) view = "board"; // no right / not a PC: back to the board
   const onDone = view === "done" || view === "trash";
   const onMap = view === "map";
+  const onElec = view === "elec";
   const onJournal = view === "journal";
   const seg = document.getElementById("seg");
   const segJournal = document.getElementById("segJournal");
   segJournal.hidden = !journalAllowed();
-  seg.dataset.sel = onJournal ? "journal" : onMap ? "map" : onDone ? "done" : "board";
-  seg.style.setProperty("--n", segJournal.hidden ? "3" : "4"); // the thumb slides over 3 or 4 tabs
-  seg.style.setProperty("--i", String(onJournal ? 3 : onMap ? 2 : onDone ? 1 : 0));
+  seg.dataset.sel = onJournal ? "journal" : onElec ? "elec" : onMap ? "map" : onDone ? "done" : "board";
+  seg.style.setProperty("--n", segJournal.hidden ? "4" : "5"); // the thumb slides over 4 or 5 tabs
+  seg.style.setProperty("--i", String(onJournal ? 4 : onElec ? 3 : onMap ? 2 : onDone ? 1 : 0));
   document.getElementById("segBoard").setAttribute("aria-pressed", String(view === "board"));
   document.getElementById("segDone").setAttribute("aria-pressed", String(view === "done"));
   document.getElementById("segMap").setAttribute("aria-pressed", String(onMap));
+  document.getElementById("segElec")?.setAttribute("aria-pressed", String(onElec));
   segJournal.setAttribute("aria-pressed", String(onJournal));
   document.getElementById("sbTrashBtn")?.setAttribute("aria-pressed", String(view === "trash"));
   document.getElementById("mobBoard")?.setAttribute("aria-pressed", String(view === "board"));
   document.getElementById("mobDone")?.setAttribute("aria-pressed", String(onDone));
   document.getElementById("mobMap")?.setAttribute("aria-pressed", String(onMap));
+  document.getElementById("mobElec")?.setAttribute("aria-pressed", String(onElec));
   const mobShift = document.getElementById("mobShift");
   if (mobShift) mobShift.hidden = view !== "board";
   document.getElementById("board").hidden = view !== "board";
   document.getElementById("done").hidden = !onDone;
   const mapView = document.getElementById("mapView");
   mapView.hidden = !onMap;
+  const elecView = document.getElementById("elecView");
+  if (elecView) elecView.hidden = !onElec;
   const journalView = document.getElementById("journalView");
   journalView.hidden = !onJournal;
   if (onMap) {
     renderAuctionMap(mapView); // static: built once
     mapView.fit?.();
+    return;
+  }
+  if (onElec && elecView) {
+    renderElecMap(elecView);
+    elecView.fit?.();
     return;
   }
   if (onJournal) {
@@ -2929,11 +2940,13 @@ function setView(next, { push = true } = {}) {
 document.getElementById("segBoard").addEventListener("click", () => setView("board"));
 document.getElementById("segDone").addEventListener("click", () => setView("done"));
 document.getElementById("segMap").addEventListener("click", () => setView("map"));
+document.getElementById("segElec")?.addEventListener("click", () => setView("elec"));
 document.getElementById("segJournal").addEventListener("click", () => setView("journal"));
 document.getElementById("sbTrashBtn")?.addEventListener("click", () => setView("trash"));
 document.getElementById("mobBoard")?.addEventListener("click", () => setView("board"));
 document.getElementById("mobDone")?.addEventListener("click", () => setView("done"));
 document.getElementById("mobMap")?.addEventListener("click", () => setView("map"));
+document.getElementById("mobElec")?.addEventListener("click", () => setView("elec"));
 // a window resized below PC size (or back) shows / hides the 검침일지 tab
 matchMedia("(min-width: 900px) and (pointer: fine)").addEventListener("change", () => render());
 window.addEventListener("popstate", () => setView(viewFromHash(), { push: false }));

@@ -5,10 +5,10 @@ import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { CadFloorCanvas } from "./cadcanvas.js";
 
-// Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction: strand-count
-// ticks, CAD texts, switches, full block geometry with scale/mirror).
-const DATA_VER = "cad2";
-const DATA_SCHEMA = 2;
+// Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction; cad3 = every object
+// categorised by type so each layer toggle is independent).
+const DATA_VER = "cad3";
+const DATA_SCHEMA = 3;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;
 const SPARE_RE = /^(SP|SPARE|예비)$/i;
@@ -72,14 +72,14 @@ export function renderElecMap(section) {
     }, label);
     return btn;
   };
-  const layerArchBtn = makeLayerBtn("arch", "건축");
-  const layerWiresBtn = makeLayerBtn("wires", "배선");
-  const layerFxBtn = makeLayerBtn("fixtures", "기구");
-  const layerLabelsBtn = makeLayerBtn("labels", "회로명");
+  // One toggle per OBJECT TYPE (not per DWG layer): switching one off never hides another.
+  const LAYER_BTNS = [
+    ["arch", "건축"], ["wires", "배선"], ["tk", "가닥수"], ["fixtures", "기구"], ["sw", "스위치·박스"],
+    ["pn", "분전반"], ["tr", "트레이"], ["mk", "기타기호"], ["labels", "회로명"], ["text", "문자"],
+    ["legend", "호출표"],
+  ];
+  const layerBtns = LAYER_BTNS.map(([key, label]) => makeLayerBtn(key, label));
   const layerUnlinkedBtn = makeLayerBtn("unlinked", "미연결");
-  const layerAnnotBtn = makeLayerBtn("annot", "가닥수·기호");
-  const layerTextBtn = makeLayerBtn("text", "문자");
-  const layerLegendBtn = makeLayerBtn("legend", "호출표");
 
   const visHint = h("span", { class: "ef-vishint" }, "");
   const controlsBar = h("div", { class: "ef-controls" },
@@ -87,8 +87,7 @@ export function renderElecMap(section) {
     h("div", { class: "ef-ctrl-right" },
       visHint,
       h("div", { class: "ef-layer-grp", role: "group", "aria-label": "도면 레이어" },
-        layerArchBtn, layerWiresBtn, layerAnnotBtn, layerFxBtn, layerLabelsBtn, layerTextBtn,
-        layerLegendBtn, layerUnlinkedBtn)));
+        ...layerBtns, layerUnlinkedBtn)));
 
   // Retina Canvas2D CAD Stage + floating hover tooltip
   const tooltip = h("div", { class: "ef-tooltip", hidden: true });

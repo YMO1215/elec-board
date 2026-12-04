@@ -25,6 +25,7 @@ function getPalette(dark) {
       wireE: "rgba(251, 113, 133, 0.76)",
       wireP: "rgba(45, 212, 191, 0.74)",
       tick: "rgba(226, 232, 240, 0.82)",
+      tray: "rgba(250, 204, 21, 0.55)",
       ann: "rgba(148, 163, 184, 0.66)",
       annFill: "rgba(148, 163, 184, 0.55)",
       legend: "rgba(148, 163, 184, 0.45)",
@@ -70,6 +71,7 @@ function getPalette(dark) {
     wireE: "rgba(225, 29, 72, 0.7)",
     wireP: "rgba(13, 148, 136, 0.72)",
     tick: "rgba(30, 41, 59, 0.8)",
+    tray: "rgba(161, 98, 7, 0.6)",
     ann: "rgba(71, 85, 105, 0.66)",
     annFill: "rgba(71, 85, 105, 0.55)",
     legend: "rgba(100, 116, 139, 0.5)",
@@ -217,7 +219,7 @@ export class CadFloorCanvas {
     this.blocks = new Map(); // blkKey -> { stroke, fill, texts, r }
     this.bgWires = { n: null, e: null, p: null };
     // Faithful drawing content: strand-count ticks, other annotations, callout boxes, CAD texts
-    this.deco = { tk: null, tkF: null, an: null, anF: null, lg: null, lgF: null };
+    this.cats = {}; // object-type category -> { s: Path2D, f: Path2D }  (see tools/elec_dxf.py)
     this.texts = [];      // [x, y, h, str, cls, rot, align] sorted by height
     this.cktTextH = 0;    // typical circuit-name text height (world units)
     this.cktTextGrid = new Map();
@@ -231,7 +233,7 @@ export class CadFloorCanvas {
     // CAD Layer visibility toggles
     this.layers = {
       arch: true, wires: true, fixtures: true, labels: true, unlinked: true,
-      annot: true, text: true, legend: true,
+      tk: true, sw: true, pn: true, tr: true, mk: true, text: true, legend: true,
     };
 
     // Selection & hover
@@ -510,11 +512,10 @@ export class CadFloorCanvas {
       e: buildSegPath(md.bgWe),
       p: buildSegPath(md.bgWp),
     };
-    this.deco = {
-      tk: buildSegPath(md.tk), tkF: buildFillPath(md.tkF),
-      an: buildSegPath(md.an), anF: buildFillPath(md.anF),
-      lg: buildSegPath(md.lg), lgF: buildFillPath(md.lgF),
-    };
+    this.cats = {};
+    for (const [cat, g] of Object.entries(md.g || {})) {
+      this.cats[cat] = { s: buildSegPath(g.s), f: buildFillPath(g.f) };
+    }
     // Sorted by height so the text pass changes ctx.font as rarely as possible.
     this.texts = (md.tx || []).slice().sort((a, b) => a[2] - b[2]);
     const cktH = this.texts.filter((t) => t[4] === 1).map((t) => t[2]);
@@ -975,28 +976,28 @@ export class CadFloorCanvas {
       ctx.stroke(this.archPath);
     }
 
-    // 1b. Fixture-schedule callout boxes ("Type" layer) and every other electrical annotation
+    // 1b. Loose drawing content, one pass per OBJECT TYPE. Each type has its own layer toggle,
+    // so switching one off never takes anything else with it (the DWG's own layers are mixed).
     const thinLW = Math.max(0.5, 0.9 / this.scale);
-    if (this.layers.legend && (this.deco.lg || this.deco.lgF)) {
+    const drawCat = (cat, layer, stroke, fill, lw = thinLW) => {
+      const g = this.cats[cat];
+      if (!g || !this.layers[layer]) return;
       ctx.save();
       ctx.globalAlpha = hasFocus ? DIM : 1;
-      ctx.lineWidth = thinLW;
-      ctx.strokeStyle = pal.legend;
-      ctx.fillStyle = pal.legend;
-      if (this.deco.lgF) ctx.fill(this.deco.lgF, "evenodd");
-      if (this.deco.lg) ctx.stroke(this.deco.lg);
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = stroke;
+      ctx.fillStyle = fill;
+      if (g.f) ctx.fill(g.f, "evenodd");
+      if (g.s) ctx.stroke(g.s);
       ctx.restore();
-    }
-    if (this.layers.annot && (this.deco.an || this.deco.anF)) {
-      ctx.save();
-      ctx.globalAlpha = hasFocus ? DIM : 1;
-      ctx.lineWidth = thinLW;
-      ctx.strokeStyle = pal.ann;
-      ctx.fillStyle = pal.annFill;
-      if (this.deco.anF) ctx.fill(this.deco.anF, "evenodd");
-      if (this.deco.an) ctx.stroke(this.deco.an);
-      ctx.restore();
-    }
+    };
+    drawCat("bg", "arch", pal.arch, pal.arch);            // architecture-like content in the electrical DWG
+    drawCat("lg", "legend", pal.legend, pal.legend);      // fixture-schedule callout boxes
+    drawCat("tr", "tr", pal.tray, pal.tray);              // cable trays / raceways
+    drawCat("pn", "pn", pal.ldb, pal.ldbFill);            // panel outlines
+    drawCat("mk", "mk", pal.ann, pal.annFill);            // arrows, equipment, other symbols
+    drawCat("tb", "text", pal.ann, pal.annFill);          // frames/leaders around other text
+    drawCat("cb", "labels", pal.ann, pal.annFill);        // frames around circuit names
 
     // 2. Electrical Wiring Vectors (strictly per-circuit & per-kind)
     if (this.layers.wires) {
@@ -1033,16 +1034,16 @@ export class CadFloorCanvas {
       }
     }
 
-    // 2b. Strand-count ticks (가닥수) and home-run arrows, drawn on top of the wiring
-    if (this.layers.annot && (this.deco.tk || this.deco.tkF)) {
+    // 2b. Strand-count ticks (가닥수), drawn on top of the wiring
+    if (this.layers.tk && this.cats.tk) {
       ctx.save();
       ctx.globalAlpha = hasFocus ? 0.6 : 1;
       ctx.lineCap = "butt";
       ctx.lineWidth = Math.max(0.55, 1.0 / this.scale);
       ctx.strokeStyle = pal.tick;
       ctx.fillStyle = pal.tick;
-      if (this.deco.tkF) ctx.fill(this.deco.tkF, "evenodd");
-      if (this.deco.tk) ctx.stroke(this.deco.tk);
+      if (this.cats.tk.f) ctx.fill(this.cats.tk.f, "evenodd");
+      if (this.cats.tk.s) ctx.stroke(this.cats.tk.s);
       ctx.restore();
     }
 
@@ -1060,16 +1061,19 @@ export class CadFloorCanvas {
     }
 
     // 3. Individual Fixture Objects (real AutoCAD block vector geometries!)
-    if (this.layers.fixtures) {
-      // Panel cabinets (ldb)
+    // 3-pn. Panel cabinets (own layer)
+    if (this.layers.pn) {
       for (const ldb of md.ldbs || []) {
         ctx.save();
         ctx.globalAlpha = hasFocus ? 0.6 : 0.95;
         this._drawFixture(ctx, ldb[0], ldb[1], "ldb", ldb[2] || 0, ldb[3], ldb[4], pal.ldb, fxLW * 1.15, true, false);
         ctx.restore();
       }
+    }
 
-      // Switches, junction boxes and other symbols that are drawn but not circuit-traced
+    // 3-sw. Switches and junction / switch boxes (own layer)
+    if (this.layers.sw) {
+      drawCat("sw", "sw", pal.sym, pal.annFill);
       if (md.syms && md.syms.length) {
         ctx.save();
         ctx.globalAlpha = hasFocus ? DIM : 1;
@@ -1078,6 +1082,11 @@ export class CadFloorCanvas {
         }
         ctx.restore();
       }
+    }
+
+    if (this.layers.fixtures) {
+      // Luminaires / outlets that are drawn but not circuit-traced
+      drawCat("fx", "fixtures", pal.fxN, pal.fxNFill);
 
       // Linked Circuit Fixtures
       for (const c of md.circuits) {
@@ -1235,7 +1244,8 @@ export class CadFloorCanvas {
   _drawCadTexts(ctx, pal, hasFocus) {
     const showCkt = this.layers.labels;
     const showOther = this.layers.text;
-    if ((!showCkt && !showOther) || !this.texts.length) return;
+    const showPanel = this.layers.pn;
+    if ((!showCkt && !showOther && !showPanel) || !this.texts.length) return;
     const minH = MIN_TEXT_PX / (this.scale * FONT_K);
     const texts = this.texts;
     // Binary search the first text tall enough to be legible (texts are sorted by height).
@@ -1257,7 +1267,7 @@ export class CadFloorCanvas {
       const t = texts[i];
       const h = t[2];
       const cls = t[4] || 0;
-      if (cls === 1 ? !showCkt : !showOther) continue;
+      if (cls === 1 ? !showCkt : cls === 2 ? !showPanel : !showOther) continue;
       const m = h * (t[3].length + 2);
       if (t[0] < wx0 - m || t[0] > wx1 + m || t[1] < wy0 - m || t[1] > wy1 + m) continue;
       if (h !== fontH) {
@@ -1299,6 +1309,7 @@ export class CadFloorCanvas {
 
     // Always include active selected circuit & hit panel even if labels toggle is off
     const showAll = this.layers.labels;
+    const showPanels = this.layers.pn;
     // Zoomed in far enough to read the original CAD circuit names: the summary badges would
     // only cover the drawing, so keep just the selected circuit's badge.
     const cadNames = this._cktTextsReadable();
@@ -1306,7 +1317,7 @@ export class CadFloorCanvas {
     for (const p of this.floor.panels || []) {
       if (p.x == null || p.y == null || p.floorCode !== this.floor.code) continue;
       const isHit = this.panelFocus && p.id === this.selectedPanelId;
-      if (!showAll && !isHit) continue;
+      if ((!showPanels || !showAll) && !isHit) continue;
       const sx = p.x * this.scale + this.offsetX;
       const sy = p.y * this.scale + this.offsetY;
       if (sx < -60 || sx > this.viewW + 60 || sy < -30 || sy > this.viewH + 30) continue;

@@ -76,8 +76,73 @@ LEGEND_LAYER_RE = re.compile(r"^type$", re.I)
 # provides; straight segments longer than this on layer 0 are treated as grid lines.
 LAYER0_MAX_SEG_MM = 15000.0
 
-# Strand-count ticks / home-run arrows drawn on top of the wiring.
-TICK_BLOCK_RE = re.compile(r"^(?:w[hv]\d+|\d+가닥|\d+(?:\.\d+)?|비상\d*라인|arrow|ar)$", re.I)
+# ---------------------------------------------------------------------------
+# Object-type categories (what the viewer's layer toggles control).
+#
+# The DWG's own layers are NOT reliable: ESYM / EESYM / WIRE carry wires, luminaires, switches,
+# strand ticks and text all at once. So every object is categorised by WHAT IT IS (entity type,
+# block name, shape), and the source layer is only a hint for loose geometry.
+#
+#   wire  배선        open conduit/wire lines (traced into circuits)
+#   tk    가닥수      strand-count tick blocks
+#   fx    기구        luminaires / outlets (traced ones live in circuits; the rest are drawn here)
+#   sw    스위치·박스  switches and junction / switch boxes
+#   pn    분전반      panel cabinets and their outlines
+#   tr    트레이      cable trays / raceways
+#   mk    기타기호    arrows, shapes, equipment and anything not covered above
+#   cb    회로명박스   rounded frames drawn around circuit names   (toggle: 회로명)
+#   tb    문자박스    frames/leaders around other text           (toggle: 문자)
+#   bg    건축보조    architecture-like content inside the electrical DWG (toggle: 건축)
+#   lg    호출표      fixture-schedule callout boxes
+# ---------------------------------------------------------------------------
+
+# Strand-count tick blocks (wh3, wv4, 8가닥, 2.2, 비상2라인 ...) and conductor marks (N6, n1 ...).
+TICK_BLOCK_RE = re.compile(r"^(?:w[hv]\d+|\d+가닥|\d+(?:\.\d+)?|비상\d*라인|n\d*)$", re.I)
+# Home-run arrows and short pointer marks.
+MARK_BLOCK_RE = re.compile(r"^(?:arrow|ar|u|uuu|c\d*|l\d+|w)$", re.I)
+# Switch boxes / junction boxes / switches that are not registered symbols.
+SWITCH_BLOCK_RE = re.compile(r"(?:스위치박스|^sb$|^swb?\d*$|^psw$|^jb$|박스)", re.I)
+# Luminaire symbols that are drawn but not (yet) part of the circuit tracer's registry.
+LUMINAIRE_BLOCK_RE = re.compile(
+    r"^(?:yl\d*(?:-e)?|e-19|el|tfae|hb\d+|hyl\w*|업라이트|4w60|eco\w+|raceway c|볼라드|il\w*|e?fpl[\w-]*|444)$",
+    re.I,
+)
+
+TRAY_LAYER_RE = re.compile(r"(?:^tray$|레이스웨이|라이트웨이|raceway|^-?\s*설계변경\s*rway$|^-\s*rw$|^-r-way$)", re.I)
+PANEL_LAYER_RE = re.compile(r"(?:^pnl(?:-[en])?$|^lcp$|접지반|^ldb$)", re.I)
+CKTBOX_LAYER_RE = re.compile(r"(?:^etext$|회로명)", re.I)
+TEXTBOX_LAYER_RE = re.compile(r"(?:^e-text$|^e-txt$|^text\d*$|전력-text|duct-text)", re.I)
+BG_LAYER_RE = re.compile(r"(?:^0$|^int-light|plan2d|00-i-(?:wal|fin))", re.I)
+
+
+def block_category(bl, layer):
+    """Category for an UNREGISTERED block (registered fixtures/switches are handled by the caller)."""
+    if TICK_BLOCK_RE.match(bl):
+        return "tk"
+    if MARK_BLOCK_RE.match(bl):
+        return "mk"
+    if SWITCH_BLOCK_RE.search(bl):
+        return "sw"
+    if LUMINAIRE_BLOCK_RE.match(bl):
+        return "fx"
+    if PANEL_LAYER_RE.match(layer):
+        return "pn"
+    return "mk"
+
+
+def geometry_category(layer):
+    """Category for loose (non-block, non-wire) geometry, from its layer name."""
+    if TRAY_LAYER_RE.search(layer):
+        return "tr"
+    if PANEL_LAYER_RE.match(layer):
+        return "pn"
+    if CKTBOX_LAYER_RE.search(layer):
+        return "cb"
+    if TEXTBOX_LAYER_RE.search(layer):
+        return "tb"
+    if BG_LAYER_RE.search(layer):
+        return "bg"
+    return "mk"
 
 
 def is_xref_block(bl):

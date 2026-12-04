@@ -32,6 +32,8 @@ from elec_dxf import (  # noqa: E402
     flatten_into,
     is_pasted_block,
     is_xref_block,
+    block_category,
+    geometry_category,
     layer_class,
     symbol_tolerance,
 )
@@ -536,8 +538,9 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
       fixtures  [(x, y, blk, label, kind, rot, sx, sy)] symbols that take part in circuit tracing
       syms      [(x, y, blk, rot, sx, sy)]            known symbols drawn but not traced (switches...)
       ldbs      [(x, y, rot, sx, sy)]                 panel cabinets
-      tick/ann/leg  Sink                               strand-count ticks & arrows / everything else /
-                                                      fixture-schedule callout boxes ("Type" layer)
+      cats      {category: Sink}                      loose geometry by OBJECT TYPE, not source layer:
+                                                      tk 가닥수 | fx 기구 | pn 분전반 | tr 트레이 | mk 기타기호 |
+                                                      cb 회로명박스 | tb 문자박스 | bg 건축보조 | lg 호출표
       texts     [(x, y, h, rot, str, align, cls)]     cls 1 = circuit name, 2 = panel name, 0 = other
       ckt_texts, panel_pts                            tracer inputs (unchanged semantics)
       stats                                           what was excluded / unknown, for the build log
@@ -551,7 +554,8 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
 
     wires, fixtures, syms, ldb_pts = [], [], [], []
     ckt_texts, panel_pts, texts = [], [], []
-    tick, ann, leg = Sink(), Sink(), Sink()
+    shapes = []                # closed shapes on wire layers, categorised after all texts are known
+    cats = defaultdict(Sink)   # object-type category -> loose geometry (see elec_dxf categories)
     stats = {
         "excluded_layers": Counter(), "annot_layers": Counter(), "unknown_blocks": Counter(),
         "ignored_types": Counter(), "ticks": 0, "text_total": 0,
@@ -615,7 +619,7 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
             if is_xref_block(bl) or bl in SKIP_BLOCKS:
                 return
             if cls == "legend":
-                flatten_into(e, leg)
+                flatten_into(e, cats["lg"])
                 return
             if is_pasted_block(bl):
                 # Clipboard group: its content is ordinary drawing content.
@@ -626,15 +630,16 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
                     except Exception:
                         pass
                 return
-            if TICK_BLOCK_RE.match(bl):
-                stats["ticks"] += 1
-                flatten_into(e, tick)
-                return
             lbl, fk = classify_block(bl, bn, mode, is_em_layer)
-            if fk is None:
-                # Unknown symbol: never dropped - drawn exactly as in the DWG.
-                stats["unknown_blocks"][bn] += 1
-                flatten_into(e, ann)
+            if fk is None or TICK_BLOCK_RE.match(bl):
+                # Not a registered circuit fixture: classified by what the block IS (name/shape),
+                # never by the layer it happens to sit on. Always drawn, never dropped.
+                cat = block_category(bl, layer)
+                if cat == "tk":
+                    stats["ticks"] += 1
+                else:
+                    stats["unknown_blocks"][f"{bn}→{cat}"] += 1
+                flatten_into(e, cats[cat])
                 return
             px, py = e.dxf.insert.x + ox, e.dxf.insert.y + oy
             if not in_b(px, py):
@@ -654,9 +659,10 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
             ensure_block(bl, bn_raw)
             if bl == "ldb":
                 ldb_pts.append((px, py, rot_svg, sx, sy))
-            elif (fk in ("switch", "panel") or (mode == "light" and fk == "power")
-                  or NO_TRACE_LAYER_RE.search(layer)):
-                syms.append((px, py, bl, rot_svg, sx, sy))
+            elif fk in ("switch", "panel") or (mode == "light" and bl == "jb"):
+                syms.append((px, py, bl, rot_svg, sx, sy))          # 스위치·박스
+            elif NO_TRACE_LAYER_RE.search(layer) or (mode == "light" and fk == "power"):
+                flatten_into(e, cats["mk"] if NO_TRACE_LAYER_RE.search(layer) else cats["fx"])
             else:
                 if mode == "power":
                     fk = "power"
@@ -670,9 +676,21 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
             stats["ignored_types"][t] += 1
             return
 
+        is_shape = False
+        if t in ("LWPOLYLINE", "POLYLINE"):
+            is_shape = bool(getattr(e, "is_closed", False) or getattr(e, "closed", False))
+            if not is_shape and t == "LWPOLYLINE" and len(e) >= 3:
+                # Drawn "open" but ends where it starts (capsule frames around circuit names,
+                # symbol outlines): a shape, not a conduit run.
+                pts = e.get_points("xy")
+                is_shape = math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 15.0
         if cls == "legend":
-            flatten_into(e, leg)
-        elif cls == "wire" and t in ("LINE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ARC"):
+            flatten_into(e, cats["lg"])
+        elif cls == "wire" and is_shape:
+            shapes.append((e, layer))
+        elif cls == "wire" and t in ("LINE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ARC") and not is_shape:
+            # Only OPEN conduit lines are wiring. Closed polylines on wire layers are arrowheads,
+            # boxes or symbol bodies and belong to 기타기호.
             wkind = "power" if mode == "power" else ("emerg" if is_em_layer else "normal")
             for pts in entity_polylines(e):
                 for i in range(len(pts) - 1):
@@ -683,18 +701,43 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
         elif cls == "zero":
             tmp = Sink()
             flatten_into(e, tmp)
-            ann.segs.extend(s for s in tmp.segs if math.hypot(s[2] - s[0], s[3] - s[1]) <= LAYER0_MAX_SEG_MM)
-            ann.fills.extend(tmp.fills)
+            cats["bg"].segs.extend(s for s in tmp.segs if math.hypot(s[2] - s[0], s[3] - s[1]) <= LAYER0_MAX_SEG_MM)
+            cats["bg"].fills.extend(tmp.fills)
         else:
-            if cls == "annot":
-                stats["annot_layers"][layer] += 1
-            flatten_into(e, ann)
+            cat = geometry_category(layer)
+            stats["annot_layers"][f"{layer}→{cat}"] += 1
+            flatten_into(e, cats[cat])
 
     for e in msp:
         process(e, 0, None)
 
-    # Texts that live inside exploded blocks (unknown symbols, callout boxes) are plain annotations.
-    for sink in (tick, ann, leg):
+    # A closed shape on a wire layer that encloses a circuit-name text is that name's frame (회로명);
+    # any other one is an arrowhead / box / symbol body (기타기호, or 트레이 for raceway layers).
+    if shapes:
+        tgrid = defaultdict(list)
+        for tx_, ty_, *_ in ckt_texts:
+            tgrid[(int((tx_ - ox) // 2000), int((ty_ - oy) // 2000))].append((tx_ - ox, ty_ - oy))
+        for e, layer in shapes:
+            tmp = Sink()
+            flatten_into(e, tmp)
+            if not tmp.segs:
+                continue
+            xs = [v for sg in tmp.segs for v in (sg[0], sg[2])]
+            ys = [v for sg in tmp.segs for v in (sg[1], sg[3])]
+            x0, x1, y0, y1 = min(xs) - 250, max(xs) + 250, min(ys) - 250, max(ys) + 250
+            framed = False
+            if x1 - x0 < 9000 and y1 - y0 < 3000:
+                for gx in range(int(x0 // 2000), int(x1 // 2000) + 1):
+                    for gy in range(int(y0 // 2000), int(y1 // 2000) + 1):
+                        if any(x0 <= tx_ <= x1 and y0 <= ty_ <= y1 for tx_, ty_ in tgrid.get((gx, gy), ())):
+                            framed = True
+            cat = "cb" if framed else geometry_category(layer)
+            stats["annot_layers"][f"{layer}(shape)→{cat}"] += 1
+            cats[cat].segs.extend(tmp.segs)
+            cats[cat].fills.extend(tmp.fills)
+
+    # Texts that live inside exploded blocks (unknown symbols, callout boxes) are plain texts.
+    for sink in cats.values():
         for x, y, h, rot, s, al in sink.texts:
             px, py = x + ox, y + oy
             if in_b(px, py) and len(s) <= 80:
@@ -709,7 +752,7 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
     return {
         "wires": wires, "fixtures": fixtures, "syms": syms, "ldbs": ldb_pts,
         "ckt_texts": ckt_texts, "panel_pts": panel_pts, "texts": texts,
-        "tick": tick, "ann": ann, "leg": leg, "stats": stats,
+        "cats": cats, "stats": stats,
     }
 
 
@@ -1237,13 +1280,13 @@ def main():
                 "unlinked": unlinked_out,
                 "circuits": circuits_out,
                 # --- faithful drawing content (v2) ---
-                "syms": sym_out,                              # switches etc: [x, y, blk, rot, sx, sy]
-                "tk": pack_flat(ex["tick"].segs, proj),       # strand-count ticks / arrows
-                "tkF": pack_fills(ex["tick"].fills, proj),
-                "an": pack_flat(ex["ann"].segs, proj),        # every other electrical annotation
-                "anF": pack_fills(ex["ann"].fills, proj),
-                "lg": pack_flat(ex["leg"].segs, proj),        # fixture-schedule callout boxes
-                "lgF": pack_fills(ex["leg"].fills, proj),
+                "syms": sym_out,                              # 스위치·박스 instances: [x, y, blk, rot, sx, sy]
+                # Loose geometry by OBJECT TYPE (v3): {cat: {"s": flat segments, "f": fill polygons}}
+                "g": {
+                    cat: {k: v for k, v in (("s", pack_flat(sk.segs, proj)), ("f", pack_fills(sk.fills, proj))) if v}
+                    for cat, sk in sorted(ex["cats"].items())
+                    if sk.segs or sk.fills
+                },
                 "tx": pack_texts(ex["texts"], proj, mm_per_unit),
             }
             mode_data[mode] = md
@@ -1255,8 +1298,9 @@ def main():
                 f"| ckts={len(circuits_out):3d} (panel={matched_n})"
             )
             print(
-                f"         ticks={stats['ticks']:4d} blocks ({len(md['tk'])//4} segs) | annot={len(md['an'])//4} segs, "
-                f"{len(md['anF'])+len(md['tkF'])} fills | legend={len(md['lg'])//4} segs | texts={len(md['tx'])}"
+                "         by type (segs): "
+                + ", ".join(f"{c}={len(v.get('s', ())) // 4}" for c, v in md["g"].items())
+                + f" | switch/box inst={len(sym_out)} | texts={len(md['tx'])}"
             )
             if stats["unknown_blocks"]:
                 print("         drawn-as-is (unregistered) blocks:",
@@ -1303,7 +1347,7 @@ def main():
         floor_panels.sort(key=p_sort)
 
         floor_obj = {
-            "v": 2,
+            "v": 3,
             "code": code,
             "name": label,
             "w": w,

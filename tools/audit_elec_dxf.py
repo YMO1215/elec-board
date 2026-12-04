@@ -94,10 +94,11 @@ def main():
             if os.path.exists(jpath):
                 with open(jpath, encoding="utf-8") as f:
                     md = json.load(f).get(mode, {})
-                tk = len(md.get("tk", ())) // 4 + len(md.get("tkF", ()))
+                gk = md.get("g", {}).get("tk", {})
+                tk = len(gk.get("s", ())) // 4 + len(gk.get("f", ()))
                 tx = len(md.get("tx", ()))
                 note = f"tk={tk} tx={tx}"
-                if by_status["tick"] and not tk:
+                if by_status["tick"] >= 3 and not tk:  # 1-2 can be strays outside the floor bounds
                     note += " !! ticks in DXF but none in JSON"
                     problems += 1
                 if texts["kept"] and not tx:

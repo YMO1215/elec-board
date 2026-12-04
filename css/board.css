@@ -1432,6 +1432,7 @@ dialog.sheet { width: min(420px, calc(100vw - 20px)); max-height: calc(100dvh - 
   display: flex;
   align-items: center;
   gap: 12px;
+  width: max-content; /* with left:50% the box would otherwise shrink to half the screen and squeeze the text */
   max-width: calc(100vw - 32px);
   padding: 6px 6px 6px 16px;
   translate: -50% 0;
@@ -1447,8 +1448,8 @@ dialog.sheet { width: min(420px, calc(100vw - 20px)); max-height: calc(100dvh - 
 .toast:empty { display: none; }
 /* as a popover (top layer, above open dialogs): undo the UA popover box, keep the bottom-centre spot */
 .toast[popover] { inset: auto auto calc(24px + env(safe-area-inset-bottom)) 50%; margin: 0; border: 0; overflow: visible; }
-/* up to two lines, then … (a long message used to lose its end on phones) */
-.toast span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding: 6px 0; }
+/* up to two lines, then … (a long message used to lose its end on phones); min-width/overflow-wrap keep long unbroken words inside the box */
+.toast span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; padding: 6px 0; }
 .toast button {
   flex: none;
   min-height: 44px;

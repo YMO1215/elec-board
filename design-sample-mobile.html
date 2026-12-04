@@ -1,0 +1,2004 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>업무 보드 — V2 모바일 디자인 샘플 (Linear · Resend · Framer)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <style>
+    /* ==========================================================================
+       elec-board V2 Mobile Design Sample
+       - Real phones (<= 520px): Fullscreen edge-to-edge native mobile UI
+       - Desktop / Tablet (> 520px): Interactive Device Preview (360 / 390 / 430px)
+       - Honors mobile field ergonomics: thumb-zone bottom bar, foldable lanes,
+         move bottom-sheet, 1-line done rows, side-by-side 2-bank breaker table
+       ========================================================================== */
+
+    :root {
+      --font-sans: "Pretendard Variable", "Pretendard", "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --r-frame: 12px;
+      --r-card: 9px;
+      --r-ctrl: 7px;
+      --r-pill: 9999px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --device-w: 390px;
+
+      /* Dark-Native Obsidian Ladder */
+      --stage-bg: #040506;
+      --bg-canvas: #08090a;
+      --bg-panel: #0e1013;
+      --bg-card: #13161b;
+      --bg-card-active: #191d24;
+      --bg-inset: #0a0b0e;
+      --bg-elevated: #191d24;
+      --bg-glass: rgba(11, 13, 16, 0.84);
+
+      --border: rgba(255, 255, 255, 0.08);
+      --border-subtle: rgba(255, 255, 255, 0.048);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --specular: rgba(255, 255, 255, 0.07);
+
+      --text-1: #f4f5f7;
+      --text-2: #8e94a0;
+      --text-3: #5b616e;
+
+      --accent: #5e6ad2;
+      --accent-soft: rgba(94, 106, 210, 0.16);
+      --accent-border: rgba(94, 106, 210, 0.42);
+      --accent-text: #9aa5ff;
+
+      --p1: #f06a6a;
+      --p2: #5b93f8;
+      --p3: #34d399;
+      --pc: #8b7ef8;
+      --pr: #38bdf8;
+      --pa: #d4a373;
+
+      --ok: #34d399;
+      --warn: #f59e0b;
+      --err: #f87171;
+      --scrim: rgba(0, 0, 0, 0.68);
+      --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.09);
+      --glow-opacity: 1;
+    }
+
+    :root[data-theme="light"] {
+      --stage-bg: #e7eaf0;
+      --bg-canvas: #f8f9fb;
+      --bg-panel: #ffffff;
+      --bg-card: #ffffff;
+      --bg-card-active: #f4f6f9;
+      --bg-inset: #f2f3f6;
+      --bg-elevated: #ffffff;
+      --bg-glass: rgba(248, 249, 251, 0.88);
+
+      --border: rgba(15, 23, 42, 0.095);
+      --border-subtle: rgba(15, 23, 42, 0.055);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --specular: rgba(255, 255, 255, 0.9);
+
+      --text-1: #111318;
+      --text-2: #59606d;
+      --text-3: #8c93a0;
+
+      --accent: #4f5bd5;
+      --accent-soft: rgba(79, 91, 213, 0.1);
+      --accent-border: rgba(79, 91, 213, 0.32);
+      --accent-text: #434ec7;
+
+      --p1: #dc4c4c;
+      --p2: #2f6fe4;
+      --p3: #10a36e;
+      --pc: #6c5ce7;
+      --pr: #0284c7;
+      --pa: #a8763e;
+
+      --ok: #10a36e;
+      --warn: #d97706;
+      --err: #dc2626;
+      --scrim: rgba(15, 23, 42, 0.38);
+      --shadow-float: 0 12px 30px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+      --glow-opacity: 0;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--stage-bg);
+      color: var(--text-1);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 20px;
+      letter-spacing: -0.014em;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+    button { cursor: pointer; background: none; border: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+    .p1 { --c: var(--p1); }
+    .p2 { --c: var(--p2); }
+    .p3 { --c: var(--p3); }
+    .pc { --c: var(--pc); }
+    .pr { --c: var(--pr); }
+    .pa { --c: var(--pa); }
+
+    /* ==========================================================================
+       Desktop Preview Stage Wrapper (Auto-disabled on real phones <= 520px)
+       ========================================================================== */
+    .stage {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 18px 16px 32px;
+      gap: 14px;
+    }
+
+    .stage-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px 12px;
+      padding: 8px 12px;
+      border-radius: var(--r-pill);
+      background: var(--bg-panel);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-float);
+      font-size: 12px;
+    }
+    .stage-title {
+      font-weight: 600;
+      color: var(--text-1);
+      padding: 0 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stage-seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--r-pill);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+    }
+    .stage-seg button {
+      height: 24px;
+      padding: 0 9px;
+      border-radius: var(--r-pill);
+      color: var(--text-2);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .stage-seg button[aria-pressed="true"] {
+      background: var(--bg-card-active);
+      color: var(--text-1);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+    .stage-link {
+      color: var(--accent-text);
+      text-decoration: none;
+      font-weight: 500;
+      padding: 0 6px;
+    }
+    .stage-link:hover { text-decoration: underline; }
+
+    /* Sleek Phone Bezel on Desktop */
+    .phone-frame {
+      position: relative;
+      width: var(--device-w);
+      height: min(844px, calc(100vh - 102px));
+      min-height: 640px;
+      border-radius: 38px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-strong);
+      box-shadow:
+        0 32px 80px rgba(0, 0, 0, 0.55),
+        0 0 0 6px color-mix(in srgb, var(--bg-panel) 85%, transparent),
+        0 0 0 7px var(--border);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: width 0.25s var(--ease);
+    }
+
+    @media (max-width: 520px) {
+      body { background: var(--bg-canvas); }
+      .stage { padding: 0; gap: 0; min-height: 100dvh; }
+      .stage-bar { display: none; }
+      .phone-frame {
+        width: 100%;
+        height: 100dvh;
+        min-height: 100dvh;
+        border-radius: 0;
+        border: 0;
+        box-shadow: none;
+      }
+    }
+
+    /* ==========================================================================
+       Mobile App Chrome
+       ========================================================================== */
+    .app-glow {
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 220px;
+      pointer-events: none;
+      z-index: 0;
+      opacity: var(--glow-opacity);
+      background: radial-gradient(ellipse 90% 60% at 50% -15%, rgba(94, 106, 210, 0.18), transparent 72%);
+    }
+
+    .m-topbar {
+      position: relative;
+      z-index: 15;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px) saturate(150%);
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .m-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      flex: none;
+      background: linear-gradient(145deg, #6e7bf2, #4a55c7);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      color: #fff;
+    }
+    .m-date-btn {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      min-width: 0;
+      text-align: left;
+    }
+    .m-date-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 19px;
+      letter-spacing: -0.025em;
+      white-space: nowrap;
+    }
+    .m-date-sub {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      line-height: 14px;
+      color: var(--text-2);
+    }
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ok) 22%, transparent);
+    }
+
+    .m-top-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
+    .m-icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--r-ctrl);
+      display: inline-grid;
+      place-items: center;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+    }
+    .m-icon-btn:active { transform: scale(0.95); }
+    .m-icon-btn svg { width: 16px; height: 16px; }
+    .m-add-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--r-ctrl);
+      display: inline-grid;
+      place-items: center;
+      background: var(--accent);
+      color: #fff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+    .m-add-btn:active { transform: scale(0.95); }
+    .m-add-btn svg { width: 16px; height: 16px; }
+
+    /* Scrollable Main Viewport */
+    .m-scroll {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 12px 12px calc(92px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: none;
+    }
+    .m-scroll::-webkit-scrollbar { display: none; }
+
+    /* ==========================================================================
+       Compact Today's Shift Strip (One-Tap to Calendar Sheet)
+       ========================================================================== */
+    .shift-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      padding: 8px 11px;
+      border-radius: var(--r-card);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular);
+      text-align: left;
+    }
+    .shift-strip:active { background: var(--bg-card-active); }
+    .shift-strip-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-2);
+      white-space: nowrap;
+    }
+    .shift-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+    .sp {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--bg-inset);
+      white-space: nowrap;
+    }
+    .sp .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--c);
+    }
+    .sp.is-day {
+      background: color-mix(in srgb, var(--c) 14%, var(--bg-inset));
+      border-color: color-mix(in srgb, var(--c) 38%, transparent);
+      color: var(--text-1);
+    }
+    .sp.is-night {
+      border-color: color-mix(in srgb, var(--c) 45%, transparent);
+      color: var(--text-1);
+    }
+    .sp.is-off { color: var(--text-3); }
+
+    /* ==========================================================================
+       Foldable Person Lanes (Linear / Resend Hairline Column)
+       ========================================================================== */
+    .m-lane {
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular);
+      overflow: hidden;
+    }
+    .m-lane-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 0 10px 0 12px;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--c) 5%, transparent), transparent);
+    }
+    .m-lane-toggle {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 46px;
+      text-align: left;
+    }
+    .p-badge {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      background: color-mix(in srgb, var(--c) 16%, transparent);
+      border: 1px solid color-mix(in srgb, var(--c) 38%, transparent);
+      color: var(--c);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .m-lane-name {
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-1);
+    }
+    .m-lane-role {
+      font-size: 11.5px;
+      color: var(--text-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .count-pill {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-2);
+      padding: 1px 7px;
+      border-radius: var(--r-pill);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+    }
+    .fold-chev {
+      width: 15px;
+      height: 15px;
+      color: var(--text-3);
+      transition: transform 0.22s var(--ease);
+      flex: none;
+    }
+    .m-lane.is-folded .fold-chev { transform: rotate(-90deg); }
+    .m-lane-add {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--r-ctrl);
+      display: inline-grid;
+      place-items: center;
+      color: var(--text-2);
+      flex: none;
+    }
+    .m-lane-add:active { background: var(--bg-card-active); color: var(--text-1); }
+    .m-lane-add svg { width: 15px; height: 15px; }
+
+    .m-lane-content {
+      border-top: 1px solid var(--border);
+    }
+    .m-lane.is-folded .m-lane-content { display: none; }
+
+    /* Compact Mobile Twilight Telemetry */
+    .m-tele {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      padding: 8px 12px;
+      background: var(--bg-inset);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .m-tele-col {
+      display: grid;
+      gap: 1px;
+    }
+    .m-tele-col + .m-tele-col {
+      padding-left: 10px;
+      border-left: 1px solid var(--border-subtle);
+    }
+    .m-tele-lbl {
+      font-size: 10.5px;
+      color: var(--text-3);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .m-tele-val {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-1);
+    }
+
+    .m-cards {
+      padding: 10px;
+      display: grid;
+      gap: 8px;
+    }
+
+    /* ==========================================================================
+       Mobile Touch-First Linear Card
+       ========================================================================== */
+    .m-card {
+      position: relative;
+      padding: 11px 11px 8px 13px;
+      border-radius: var(--r-card);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular);
+      display: grid;
+      gap: 6px;
+    }
+    .m-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 10px;
+      bottom: 10px;
+      width: 2.5px;
+      border-radius: 0 2px 2px 0;
+      background: var(--c, var(--accent));
+      opacity: 0.85;
+    }
+
+    .m-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .m-card-title {
+      margin: 0;
+      flex: 1;
+      min-width: 0;
+      font-size: 14.5px;
+      line-height: 21px;
+      font-weight: 500;
+      color: var(--text-1);
+    }
+
+    .disclose-btn {
+      width: 28px;
+      height: 28px;
+      flex: none;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      color: var(--text-2);
+      display: inline-grid;
+      place-items: center;
+    }
+    .disclose-btn svg { width: 14px; height: 14px; transition: transform 0.2s var(--ease); }
+    .disclose-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+    .m-comments {
+      padding-top: 6px;
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      gap: 4px;
+    }
+    .m-cmt-text { font-size: 12.5px; line-height: 18px; color: var(--text-2); margin: 0; }
+    .m-cmt-time { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+
+    /* Touch Footer Row: Meta Left + Actions Right (Zero Hover Dependency!) */
+    .m-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 4px;
+    }
+    .m-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 5px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-2);
+    }
+    .meta-pill svg { width: 11px; height: 11px; color: var(--accent-text); }
+    .mini-av {
+      display: inline-grid;
+      place-items: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--c) 18%, var(--bg-panel));
+      border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+      color: var(--c);
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .mini-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--c);
+    }
+
+    .m-acts {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin-left: auto;
+    }
+    .m-act {
+      width: 32px;
+      height: 30px;
+      border-radius: 6px;
+      display: inline-grid;
+      place-items: center;
+      color: var(--text-3);
+      transition: background-color 0.12s var(--ease), color 0.12s var(--ease);
+    }
+    .m-act svg { width: 15px; height: 15px; }
+    .m-act:active { background: var(--bg-card-active); color: var(--text-1); }
+    .m-act.is-done { color: var(--ok); }
+    .m-act.is-move { color: var(--text-2); }
+
+    /* Expandable Drawer */
+    .m-drawer {
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 6px;
+    }
+    .m-person-row { display: flex; align-items: center; gap: 7px; }
+    .m-person-row input {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      color: var(--text-1);
+      outline: none;
+    }
+    .m-person-row input:focus { border-color: var(--accent-border); }
+    .asgn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .asgn-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-2);
+    }
+    .asgn-chip[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--c) 15%, var(--bg-panel));
+      border-color: color-mix(in srgb, var(--c) 45%, transparent);
+      color: var(--text-1);
+    }
+
+    /* ==========================================================================
+       Unified Shared Bento Section (With Mobile Filter Segmented Bar)
+       ========================================================================== */
+    .m-shared-wrap {
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--specular);
+      overflow: hidden;
+    }
+    .m-shared-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 6px;
+      gap: 4px;
+      background: var(--bg-inset);
+      border-bottom: 1px solid var(--border);
+    }
+    .m-stab {
+      height: 32px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-2);
+      transition: all 0.14s var(--ease);
+    }
+    .m-stab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+    .m-stab[aria-pressed="true"] {
+      background: var(--bg-card);
+      color: var(--text-1);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+      font-weight: 600;
+    }
+
+    /* ==========================================================================
+       Mobile Contacts Dock
+       ========================================================================== */
+    .m-dock {
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .m-dock-head {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px;
+      text-align: left;
+    }
+    .m-dock-body {
+      padding: 0 10px 10px;
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      gap: 8px;
+    }
+    .h-chips {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-top: 10px;
+      scrollbar-width: none;
+    }
+    .h-chips::-webkit-scrollbar { display: none; }
+    .f-chip {
+      flex: none;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-inset);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .f-chip[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+    }
+    .m-contact {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 11px;
+      border-radius: var(--r-card);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+    .call-btn {
+      flex: none;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--r-ctrl);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-text);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* ==========================================================================
+       VIEW 2: 완료 (1-Line Compact Rows — Commit 42811cc)
+       ========================================================================== */
+    .m-view-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 2px 6px;
+    }
+    .m-view-head h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.025em; }
+    .btn-mini {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .done-group {
+      border-radius: var(--r-frame);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .done-g-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 12px;
+      background: var(--bg-inset);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    /* One compact line: ✓ · text · 되돌리기 · ✕ */
+    .done-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 42px;
+      padding: 7px 10px 7px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .done-row:last-child { border-bottom: 0; }
+    .done-chk {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      flex: none;
+      display: grid;
+      place-items: center;
+      background: color-mix(in srgb, var(--ok) 18%, transparent);
+      color: var(--ok);
+    }
+    .done-chk svg { width: 11px; height: 11px; }
+    .done-txt {
+      flex: 1;
+      min-width: 0;
+      font-size: 13.5px;
+      line-height: 19px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .done-undo {
+      flex: none;
+      padding: 4px 7px;
+      border-radius: 5px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      color: var(--accent-text);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .done-del {
+      width: 26px;
+      height: 26px;
+      flex: none;
+      display: inline-grid;
+      place-items: center;
+      color: var(--text-3);
+    }
+
+    /* ==========================================================================
+       VIEW 3: 경매장 (Side-by-Side 2-Bank Breaker Table on Phones — Commit 1bdf8f0)
+       ========================================================================== */
+    .m-search {
+      width: 100%;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: var(--r-card);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      color: var(--text-1);
+      font-size: 15px;
+      outline: none;
+    }
+    .m-search:focus { border-color: var(--accent-border); }
+    .m-hit-card {
+      padding: 10px 12px;
+      border-radius: var(--r-card);
+      background: color-mix(in srgb, var(--ok) 12%, var(--bg-panel));
+      border: 1px solid color-mix(in srgb, var(--ok) 36%, transparent);
+      display: grid;
+      gap: 2px;
+    }
+    .m-map-box {
+      border-radius: var(--r-frame);
+      border: 1px solid var(--border);
+      background: #f4f7fb;
+      padding: 10px;
+      overflow-x: auto;
+    }
+    .m-map-box svg { display: block; width: 100%; min-width: 310px; height: auto; }
+    .stall-box rect { transition: all 0.15s ease; }
+    .stall-box.is-hit rect { fill: #facc15; stroke: #dc2626; stroke-width: 2.5; }
+    .core-box.is-hit rect { fill: #22c55e; stroke: #15803d; stroke-width: 2; }
+    .core-box.is-hit text { fill: #fff; }
+
+    /* Side-by-side 2 banks kept on phones! */
+    .m-banks {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .m-bank {
+      border-radius: var(--r-card);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .m-bank-head {
+      padding: 6px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-2);
+      background: var(--bg-inset);
+      border-bottom: 1px solid var(--border);
+    }
+    .m-brow {
+      display: grid;
+      grid-template-columns: 18px minmax(0, 1fr);
+      gap: 1px 4px;
+      padding: 5px 6px;
+      border-bottom: 1px solid var(--border-subtle);
+      align-items: center;
+    }
+    .m-brow:last-child { border-bottom: 0; }
+    .m-brow.is-hit {
+      background: color-mix(in srgb, var(--ok) 16%, var(--bg-card));
+      box-shadow: inset 2px 0 0 var(--ok);
+    }
+    .m-bno { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); text-align: right; }
+    .m-bwho {
+      justify-self: start;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      color: var(--accent-text);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .m-blbl {
+      grid-column: 2;
+      font-size: 10.5px;
+      line-height: 14px;
+      color: var(--text-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .m-blbl i { font-style: normal; color: var(--warn); margin-left: 3px; font-family: var(--font-mono); }
+
+    /* ==========================================================================
+       Floating Thumb-Zone Bottom Tab Bar (Framer / Linear Mobile Craft)
+       ========================================================================== */
+    .bottom-dock {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      z-index: 25;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      padding: 4px;
+      border-radius: 16px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-float);
+    }
+    .tab-btn {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      height: 48px;
+      border-radius: 12px;
+      color: var(--text-2);
+      font-size: 10.5px;
+      font-weight: 500;
+      transition: all 0.16s var(--ease);
+    }
+    .tab-btn svg { width: 18px; height: 18px; }
+    .tab-btn[aria-current="page"] {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+    .tab-count {
+      position: absolute;
+      top: 5px;
+      right: 14px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      padding: 0 4px;
+      line-height: 14px;
+      border-radius: var(--r-pill);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-1);
+    }
+
+    /* ==========================================================================
+       Slide-Up Bottom Sheets (Move Sheet, Tools Sheet, Shift Calendar Sheet)
+       ========================================================================== */
+    .sheet-scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      background: var(--scrim);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: flex-end;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s var(--ease);
+    }
+    .sheet-scrim.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .sheet-card {
+      width: 100%;
+      max-height: 82%;
+      border-radius: 20px 20px 0 0;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border-strong);
+      padding: 8px 14px calc(18px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transform: translateY(100%);
+      transition: transform 0.26s var(--ease);
+      overflow-y: auto;
+    }
+    .sheet-scrim.is-open .sheet-card { transform: translateY(0); }
+    .sheet-handle {
+      width: 36px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border-strong);
+      margin: 0 auto 4px;
+      flex: none;
+    }
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sheet-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    .sheet-sub { margin: 2px 0 0; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+    .sheet-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 46px;
+      padding: 0 12px;
+      border-radius: var(--r-card);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      text-align: left;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .sheet-row:active { background: var(--bg-card-active); border-color: var(--accent-border); }
+    .sheet-row .meta { margin-left: auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-3); }
+
+    /* Mini Calendar inside Sheet */
+    .m-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .m-cal-wd { text-align: center; font-size: 11px; color: var(--text-3); padding-bottom: 2px; }
+    .m-cal-day {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 4px 2px;
+      border-radius: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .m-cal-day.is-today { border-color: var(--accent); background: var(--accent-soft); }
+    .m-cal-chips { display: flex; gap: 2px; }
+    .m-cal-chips span { width: 6px; height: 6px; border-radius: 2px; }
+    .m-cal-chips .s-d { background: var(--c); }
+    .m-cal-chips .s-n { border: 1.5px solid var(--c); }
+    .m-cal-chips .s-o { background: var(--border-strong); opacity: 0.45; }
+
+    /* Toast */
+    .m-toast {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: calc(78px + env(safe-area-inset-bottom));
+      z-index: 35;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px 10px 14px;
+      border-radius: 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-float);
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: all 0.2s var(--ease);
+    }
+    .m-toast.is-open { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .m-toast button {
+      flex: none;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 12px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <!-- Desktop-only device width & theme switcher -->
+    <div class="stage-bar" aria-label="모바일 프리뷰 제어">
+      <span class="stage-title">V2 모바일 샘플</span>
+      <div class="stage-seg" role="group" aria-label="화면 폭 선택">
+        <button type="button" data-w="360px" aria-pressed="false">360px</button>
+        <button type="button" data-w="390px" aria-pressed="true">390px</button>
+        <button type="button" data-w="430px" aria-pressed="false">430px</button>
+      </div>
+      <div class="stage-seg" role="group" aria-label="테마">
+        <button type="button" data-stage-theme="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-stage-theme="light" aria-pressed="false">Light</button>
+      </div>
+      <a class="stage-link" href="design-sample.html">PC 샘플 보기 →</a>
+    </div>
+
+    <!-- Mobile App Viewport -->
+    <div class="phone-frame" id="phoneFrame">
+      <div class="app-glow" aria-hidden="true"></div>
+
+      <!-- Sticky Compact Glass Topbar -->
+      <header class="m-topbar">
+        <div class="m-brand">
+          <button class="brand-mark" type="button" id="mAcctBtn" aria-label="내 계정">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9.5 2L4 9h4.2L6.5 14 12 7H7.8L9.5 2z"/></svg>
+          </button>
+          <button class="m-date-btn" type="button" id="mDateBtn">
+            <span class="m-date-main">12월 4일 금요일 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="color:var(--text-3)"><path d="M6 9l6 6 6-6"/></svg></span>
+            <span class="m-date-sub"><span class="live-dot"></span>박영모 · 팀과 공유 중</span>
+          </button>
+        </div>
+
+        <div class="m-top-actions">
+          <button class="m-icon-btn" type="button" id="mThemeBtn" aria-label="테마 전환">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <button class="m-add-btn" type="button" id="mQuickAdd" aria-label="새 업무 추가">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- ==================================================================
+           MAIN SCROLLABLE CONTENT
+           ================================================================== -->
+      <main class="m-scroll" id="mScroll">
+        <!-- VIEW: 진행 중 -->
+        <div id="m-view-board" style="display:grid;gap:12px;">
+          <!-- Today's Shift Compact Strip -->
+          <button class="shift-strip" type="button" id="mShiftStrip">
+            <span class="shift-strip-label">오늘 교대</span>
+            <span class="shift-pills">
+              <span class="sp p1 is-day"><span class="dot"></span>담1 주</span>
+              <span class="sp p2 is-night"><span class="dot"></span>담2 야</span>
+              <span class="sp p3 is-off"><span class="dot"></span>담3 비</span>
+            </span>
+          </button>
+
+          <!-- Lane 1: 이강현 (Foldable + Twilight Telemetry) -->
+          <section class="m-lane p1" id="mlane-p1">
+            <div class="m-lane-head">
+              <button class="m-lane-toggle" type="button" data-fold-lane="p1">
+                <span class="p-badge">이</span>
+                <span class="m-lane-name">이강현</span>
+                <span class="m-lane-role">외등 · 설비</span>
+                <span class="count-pill" data-mcnt="p1">3</span>
+                <svg class="fold-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <button class="m-lane-add" type="button" data-madd="p1" aria-label="이강현 업무 추가">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="m-lane-content">
+              <div class="m-tele">
+                <div class="m-tele-col">
+                  <span class="m-tele-lbl">시민박명 (-6°)</span>
+                  <span class="m-tele-val">06:58 ~ 17:42</span>
+                </div>
+                <div class="m-tele-col">
+                  <span class="m-tele-lbl">일출 · 일몰</span>
+                  <span class="m-tele-val" style="color:var(--text-2)">07:26 / 17:14</span>
+                </div>
+              </div>
+              <div class="m-cards" id="mcards-p1"></div>
+            </div>
+          </section>
+
+          <!-- Lane 2: 박영모 (Foldable) -->
+          <section class="m-lane p2" id="mlane-p2">
+            <div class="m-lane-head">
+              <button class="m-lane-toggle" type="button" data-fold-lane="p2">
+                <span class="p-badge">박</span>
+                <span class="m-lane-name">박영모</span>
+                <span class="m-lane-role">수변전 · 관리</span>
+                <span class="count-pill" data-mcnt="p2">3</span>
+                <svg class="fold-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <button class="m-lane-add" type="button" data-madd="p2" aria-label="박영모 업무 추가">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="m-lane-content">
+              <div class="m-cards" id="mcards-p2"></div>
+            </div>
+          </section>
+
+          <!-- Unified Shared Operations Bento with Mobile Segmented Tab Switch -->
+          <section class="m-shared-wrap" aria-label="공유 업무">
+            <div class="m-shared-tabs" role="tablist">
+              <button class="m-stab pc" type="button" data-stab="common" aria-pressed="true"><span class="dot"></span>공통 <span class="mono" data-mcnt="common">2</span></button>
+              <button class="m-stab pr" type="button" data-stab="regular" aria-pressed="false"><span class="dot"></span>정기 <span class="mono" data-mcnt="regular">2</span></button>
+              <button class="m-stab pa" type="button" data-stab="auction" aria-pressed="false"><span class="dot"></span>경매장 <span class="mono" data-mcnt="auction">2</span></button>
+            </div>
+            <div class="m-cards" id="mcards-shared"></div>
+          </section>
+
+          <!-- Collapsible Contacts Dock -->
+          <section class="m-dock">
+            <button class="m-dock-head" type="button" id="mContactsBtn" aria-expanded="false">
+              <span style="display:inline-flex;align-items:center;gap:8px;">
+                <span class="p-badge" style="--c:var(--accent)">연</span>
+                <span style="font-weight:600;font-size:14px;">연락처</span>
+                <span class="mono" style="font-size:11.5px;color:var(--text-3)">6곳</span>
+              </span>
+              <span class="btn-mini" id="mContactsLbl">펼치기</span>
+            </button>
+            <div class="m-dock-body" id="mContactsBody" hidden>
+              <div class="h-chips" id="mContactChips">
+                <button class="f-chip" type="button" data-mcat="all" aria-pressed="true">전체 6</button>
+                <button class="f-chip" type="button" data-mcat="자재" aria-pressed="false">전기 자재</button>
+                <button class="f-chip" type="button" data-mcat="설비" aria-pressed="false">설비·승강기</button>
+                <button class="f-chip" type="button" data-mcat="안전" aria-pressed="false">한전·안전</button>
+              </div>
+              <div id="mContactList" style="display:grid;gap:7px;"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VIEW: 완료 / 휴지통 -->
+        <div id="m-view-done" hidden style="display:grid;gap:10px;">
+          <div class="m-view-head">
+            <h1 id="mDoneTitle">완료된 업무</h1>
+            <button class="btn-mini" type="button" id="mTrashToggle">휴지통 (2)</button>
+          </div>
+          <div id="mDoneMount" style="display:grid;gap:10px;"></div>
+        </div>
+
+        <!-- VIEW: 경매장 -->
+        <div id="m-view-map" hidden style="display:grid;gap:10px;">
+          <div class="m-view-head">
+            <h1>경매장 배치도 · 차단기표</h1>
+            <span class="mono" style="font-size:11px;color:var(--text-3)">1F</span>
+          </div>
+          <input class="m-search mono" id="mStallSearch" type="search" inputmode="numeric" placeholder="중도매인 번호 검색 (12, 45, 88, 108)">
+          <div class="h-chips" style="padding-top:0;">
+            <button class="f-chip mono" type="button" data-mstall="12">중12</button>
+            <button class="f-chip mono" type="button" data-mstall="45">중45</button>
+            <button class="f-chip mono" type="button" data-mstall="88">중88</button>
+            <button class="f-chip mono" type="button" data-mstall="108">중108</button>
+          </div>
+
+          <div class="m-hit-card" id="mHitCard"></div>
+
+          <div class="m-map-box">
+            <svg viewBox="0 0 600 210" role="img" aria-label="경매장 1층 배치도">
+              <rect x="6" y="6" width="588" height="198" rx="6" fill="#fff" stroke="#cbd5e1" stroke-width="1.5"/>
+              <line x1="6" y1="105" x2="594" y2="105" stroke="#e2e8f0" stroke-dasharray="4 4"/>
+              <g class="core-box" data-mcore="1"><rect x="18" y="16" width="56" height="24" rx="4" fill="#e2e8f0" stroke="#64748b"/><text x="46" y="32" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" font-family="JetBrains Mono">CORE 1</text></g>
+              <g class="core-box is-hit" data-mcore="2"><rect x="526" y="16" width="56" height="24" rx="4" fill="#e2e8f0" stroke="#64748b"/><text x="554" y="32" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" font-family="JetBrains Mono">CORE 2</text></g>
+              <g class="core-box" data-mcore="5"><rect x="18" y="170" width="56" height="24" rx="4" fill="#e2e8f0" stroke="#64748b"/><text x="46" y="186" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" font-family="JetBrains Mono">CORE 5</text></g>
+              <g class="core-box" data-mcore="6"><rect x="526" y="170" width="56" height="24" rx="4" fill="#e2e8f0" stroke="#64748b"/><text x="554" y="186" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" font-family="JetBrains Mono">CORE 6</text></g>
+              <g class="stall-box" data-mstall="12"><rect x="108" y="24" width="52" height="34" rx="4" fill="#fef08a" stroke="#eab308"/><text x="134" y="46" text-anchor="middle" fill="#1e293b" font-size="12" font-weight="700" font-family="JetBrains Mono">12</text></g>
+              <g class="stall-box is-hit" data-mstall="45"><rect x="408" y="24" width="52" height="34" rx="4" fill="#fef08a" stroke="#dc2626" stroke-width="2"/><text x="434" y="46" text-anchor="middle" fill="#1e293b" font-size="12" font-weight="700" font-family="JetBrains Mono">45</text></g>
+              <g class="stall-box" data-mstall="88"><rect x="128" y="146" width="52" height="34" rx="4" fill="#e9d5ff" stroke="#a855f7"/><text x="154" y="168" text-anchor="middle" fill="#1e293b" font-size="12" font-weight="700" font-family="JetBrains Mono">88</text></g>
+              <g class="stall-box" data-mstall="108"><rect x="424" y="146" width="52" height="34" rx="4" fill="#e9d5ff" stroke="#a855f7"/><text x="450" y="168" text-anchor="middle" fill="#1e293b" font-size="12" font-weight="700" font-family="JetBrains Mono">108</text></g>
+            </svg>
+          </div>
+
+          <div class="m-shared-tabs" style="grid-template-columns:repeat(4,1fr);border-radius:var(--r-card);border:1px solid var(--border);" id="mCoreTabs">
+            <button class="m-stab mono" type="button" data-mcore-tab="1" aria-pressed="false">코어1</button>
+            <button class="m-stab mono" type="button" data-mcore-tab="2" aria-pressed="true">코어2</button>
+            <button class="m-stab mono" type="button" data-mcore-tab="5" aria-pressed="false">코어5</button>
+            <button class="m-stab mono" type="button" data-mcore-tab="6" aria-pressed="false">코어6</button>
+          </div>
+
+          <!-- Side-by-side 2-bank breaker table kept intact on mobile -->
+          <div class="m-banks" id="mBanksMount"></div>
+        </div>
+      </main>
+
+      <!-- Floating Bottom Tab Bar (Thumb Ergonomics) -->
+      <nav class="bottom-dock" aria-label="하단 탐색">
+        <button class="tab-btn" type="button" data-mtab="board" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>진행 중</span>
+          <span class="tab-count" id="mBadgeActive">12</span>
+        </button>
+        <button class="tab-btn" type="button" data-mtab="done">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.3 2.3 4.7-5.3"/></svg>
+          <span>완료</span>
+          <span class="tab-count" id="mBadgeDone">5</span>
+        </button>
+        <button class="tab-btn" type="button" data-mtab="map">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+          <span>경매장</span>
+        </button>
+        <button class="tab-btn" type="button" id="mToolsBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+          <span>도구</span>
+        </button>
+      </nav>
+
+      <!-- Toast -->
+      <div class="m-toast" id="mToast">
+        <span id="mToastMsg"></span>
+        <button type="button" id="mToastUndo" hidden>되돌리기</button>
+      </div>
+
+      <!-- ==================================================================
+           BOTTOM SHEET 1: 카드 이동 (Touch Move Sheet)
+           ================================================================== -->
+      <div class="sheet-scrim" id="moveSheet">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <div>
+              <h2>어디로 옮길까요?</h2>
+              <p class="sheet-sub" id="moveTargetText"></p>
+            </div>
+            <button class="btn-mini" type="button" data-close-sheet>닫기</button>
+          </div>
+          <div id="moveChoices" style="display:grid;gap:7px;"></div>
+        </div>
+      </div>
+
+      <!-- ==================================================================
+           BOTTOM SHEET 2: 도구 (PDF · 사진첩 · 근무 달력 · 계정 · 저장공간)
+           ================================================================== -->
+      <div class="sheet-scrim" id="toolsSheet">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <h2>워크스페이스 도구</h2>
+            <button class="btn-mini" type="button" data-close-sheet>닫기</button>
+          </div>
+          <button class="sheet-row" type="button" id="openCalFromTools">
+            <span class="p-badge" style="--c:var(--accent)">달</span>
+            <span>근무 달력 (3조 2교대)</span>
+            <span class="meta">12월</span>
+          </button>
+          <button class="sheet-row" type="button" onclick="closeSheets();mToast('PDF 문서함 (14개) — 검산·맞춤병합 지원')">
+            <span class="p-badge" style="--c:var(--pr)">P</span>
+            <span>PDF 문서함</span>
+            <span class="meta">14</span>
+          </button>
+          <button class="sheet-row" type="button" onclick="closeSheets();mToast('사진첩 (26장) — 담당자별 폴더 정리')">
+            <span class="p-badge" style="--c:var(--ok)">사</span>
+            <span>사진첩</span>
+            <span class="meta">26</span>
+          </button>
+          <button class="sheet-row" type="button" id="openTrashFromTools">
+            <span class="p-badge" style="--c:var(--err)">휴</span>
+            <span>휴지통 (30일 자동 삭제)</span>
+            <span class="meta" id="mTrashMeta">2</span>
+          </button>
+          <div style="margin-top:4px;padding:11px 12px;border-radius:var(--r-card);background:var(--bg-inset);border:1px solid var(--border);display:grid;gap:6px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;">
+              <span style="color:var(--text-2)">무료 저장공간</span>
+              <span class="mono">128 / 500 MB (26%)</span>
+            </div>
+            <div style="height:5px;border-radius:99px;background:var(--bg-card);overflow:hidden;">
+              <div style="width:26%;height:100%;background:linear-gradient(90deg,var(--accent),#38bdf8);"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================================================================
+           BOTTOM SHEET 3: 근무 달력 (3조 2교대)
+           ================================================================== -->
+      <div class="sheet-scrim" id="calSheet">
+        <div class="sheet-card">
+          <div class="sheet-handle"></div>
+          <div class="sheet-head">
+            <div>
+              <h2>2026년 12월 근무 달력</h2>
+              <p class="sheet-sub">채움 = 주간 · 테두리 = 야간 · 연함 = 비번</p>
+            </div>
+            <button class="btn-mini" type="button" data-close-sheet>닫기</button>
+          </div>
+          <div class="m-cal-grid" id="mCalMount"></div>
+          <div style="padding:10px 12px;border-radius:var(--r-card);background:var(--bg-inset);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:12.5px;" id="mCalDetail">
+            <strong>12월 4일 (금)</strong>
+            <span class="shift-pills">
+              <span class="sp p1 is-day"><span class="dot"></span>담1 주</span>
+              <span class="sp p2 is-night"><span class="dot"></span>담2 야</span>
+              <span class="sp p3 is-off"><span class="dot"></span>담3 비</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const mState = {
+      tab: "board",
+      doneMode: "done",
+      sharedTab: "common",
+      contactCat: "all",
+      folded: { p1: false, p2: false },
+      activeCore: "2",
+      hitStall: "45",
+      movingId: null,
+      lastUndo: null,
+      tasks: [
+        { id: "t1", owner: "p1", text: "경매장 외등 타이머 동절기 시간 조정 (17:40 ON)", photos: 2, comments: [{ text: "시민박명 17:42 기준 확인 완료", time: "오늘 09:15" }] },
+        { id: "t2", owner: "p1", text: "지하 1층 MCC 판넬 열화상 점검 및 기록지 작성", photos: 0, comments: [{ text: "B상 접속부 38°C 정상", time: "어제 16:40" }] },
+        { id: "t3", owner: "p1", text: "비상발전기 축전지 비중·전압 주간 점검", photos: 0, comments: [] },
+        { id: "t4", owner: "p2", text: "중도매인 45번 콘센트 누전차단기 교체 및 코어 2 확인", photos: 3, comments: [{ text: "LN-1-B1 우측 7번 복구 완료", time: "오늘 10:20" }] },
+        { id: "t5", owner: "p2", text: "12월 전기자재 발주 기안문 PDF 맞춤 병합", photos: 0, comments: [] },
+        { id: "t6", owner: "p2", text: "수변전실 특고압 변압기 온도계·실리카겔 확인", photos: 0, comments: [] },
+        { id: "t7", owner: "common", text: "동절기 경매장 히터 가동 시간 공유 및 순찰", expanded: true, notes: { p1: "19:00 ON 확인", p2: "08:00 OFF 체크" } },
+        { id: "t8", owner: "common", text: "연말 전기안전관리자 정기검사 서류 취합", expanded: false, notes: { p2: "절연저항표 스캔" } },
+        { id: "t9", owner: "regular", text: "매주 월요일 비상조명등·유도등 점등 점검", expanded: false, assignees: ["p1", "p2"] },
+        { id: "t10", owner: "regular", text: "매월 말일 한전 검침일지 백업 및 월 누계 마감", expanded: false, assignees: ["p2"] },
+        { id: "t11", owner: "auction", text: "코어 5 (LN-1-E1) 중88 신설 회로 라벨링", photos: 1, expanded: false, assignees: ["p1"] },
+        { id: "t12", owner: "auction", text: "잔품처리장 바닥 트렌치 배선 커버 고정", photos: 0, expanded: false, assignees: ["p1", "p2"] }
+      ],
+      done: [
+        { id: "d1", owner: "p1", text: "옥상 환기팬 마그네틱 스위치 접점 청소" },
+        { id: "d2", owner: "p1", text: "경매장 남측 투광등 안정기 교체 (2개소)" },
+        { id: "d3", owner: "p2", text: "11월 전기요금 검침 내역 및 월 누계 마감" },
+        { id: "d4", owner: "common", text: "동절기 대비 분전반 단자 조임 합동 점검" },
+        { id: "d5", owner: "auction", text: "중도매인 12번 콘센트 방수 커버 교체" }
+      ],
+      trash: [
+        { id: "x1", owner: "p1", text: "임시 작업등 자재 확인 (중복)", left: "27일 남음" },
+        { id: "x2", owner: "common", text: "지난달 소방 합동 훈련 안내문", left: "19일 남음" }
+      ],
+      contacts: [
+        { comp: "대한전기자재", name: "김철수 부장", cat: "자재", phone: "010-3412-8890", car: "82가 4512" },
+        { comp: "성진조명상사", name: "이민호 대리", cat: "자재", phone: "010-7721-1042", car: "91나 2088" },
+        { comp: "현대엘리베이터 A/S", name: "박지훈 기사", cat: "설비", phone: "010-5590-3321", car: "14다 7741" },
+        { comp: "한일공조설비", name: "최성민 소장", cat: "설비", phone: "010-2844-6109", car: "78라 5102" },
+        { comp: "한국전기안전공사", name: "강동지사 점검팀", cat: "안전", phone: "02-480-9114", car: "" },
+        { comp: "한국전력공사 지사", name: "고압 계량팀", cat: "안전", phone: "02-123-4567", car: "" }
+      ]
+    };
+
+    const OWNERS = {
+      p1: { name: "이강현", short: "이", cls: "p1" },
+      p2: { name: "박영모", short: "박", cls: "p2" },
+      common: { name: "공통 업무", short: "공", cls: "pc" },
+      regular: { name: "정기 업무", short: "정", cls: "pr" },
+      auction: { name: "경매장", short: "경", cls: "pa" }
+    };
+
+    const BREAKERS = {
+      "1": { panel: "LN-1-A1", left: [{ no: 1, who: "중12", lbl: "콘센트", p: "A-2" }, { no: 2, who: "중14", lbl: "냉장", p: "A-3" }, { no: 3, who: "중24", lbl: "작업대", p: "A-5" }], right: [{ no: 1, who: "중15", lbl: "기본", p: "A-3" }, { no: 2, who: "중18", lbl: "저울", p: "A-4" }, { no: 3, who: "공용", lbl: "방송전원", p: "A-6" }] },
+      "2": { panel: "LN-1-B1", left: [{ no: 1, who: "중38", lbl: "콘센트", p: "B-1" }, { no: 2, who: "중40", lbl: "냉장고", p: "B-2" }, { no: 3, who: "중42", lbl: "기본", p: "B-3" }, { no: 4, who: "공용", lbl: "히터제어", p: "B-5" }], right: [{ no: 5, who: "중43", lbl: "전열", p: "B-3" }, { no: 6, who: "중44", lbl: "작업등", p: "B-4" }, { no: 7, who: "중45", lbl: "신설20A", p: "B-4" }, { no: 8, who: "중47", lbl: "콘센트", p: "B-5" }] },
+      "5": { panel: "LN-1-E1", left: [{ no: 1, who: "중85", lbl: "잔품장", p: "E-1" }, { no: 2, who: "중88", lbl: "신설회로", p: "E-2" }, { no: 3, who: "중91", lbl: "콘센트", p: "E-3" }], right: [{ no: 1, who: "중86", lbl: "저울", p: "E-2" }, { no: 2, who: "중90", lbl: "기본", p: "E-3" }, { no: 3, who: "공용", lbl: "트렌치", p: "E-4" }] },
+      "6": { panel: "LN-1-F1", left: [{ no: 1, who: "중105", lbl: "콘센트", p: "F-1" }, { no: 2, who: "중108", lbl: "신설20A", p: "F-3" }, { no: 3, who: "중112", lbl: "기본", p: "F-4" }], right: [{ no: 1, who: "중106", lbl: "냉장", p: "F-2" }, { no: 2, who: "중110", lbl: "전열", p: "F-3" }, { no: 3, who: "공용", lbl: "투광등", p: "F-5" }] }
+    };
+    const STALLS = {
+      "12": { core: "1", side: "좌측 1번", lbl: "중12 콘센트", p: "A-2" },
+      "45": { core: "2", side: "우측 7번", lbl: "중45 신설20A", p: "B-4" },
+      "88": { core: "5", side: "좌측 2번", lbl: "중88 신설회로", p: "E-2" },
+      "108": { core: "6", side: "좌측 2번", lbl: "중108 신설20A", p: "F-3" }
+    };
+
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[m]));
+
+    let toastTimer;
+    function mToast(msg, undo) {
+      const box = document.getElementById("mToast");
+      const btn = document.getElementById("mToastUndo");
+      document.getElementById("mToastMsg").textContent = msg;
+      mState.lastUndo = undo || null;
+      btn.hidden = !undo;
+      box.classList.add("is-open");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.remove("is-open"), 3600);
+    }
+    document.getElementById("mToastUndo").addEventListener("click", () => {
+      if (mState.lastUndo) mState.lastUndo();
+      document.getElementById("mToast").classList.remove("is-open");
+    });
+
+    function closeSheets() {
+      document.querySelectorAll(".sheet-scrim").forEach(s => s.classList.remove("is-open"));
+    }
+
+    function cardHtml(t) {
+      const isShared = t.owner === "common" || t.owner === "regular" || t.owner === "auction";
+      const cls = OWNERS[t.owner].cls;
+      const cmts = (t.comments || []).map(c => `
+        <div class="m-comments">
+          <p class="m-cmt-text">${esc(c.text)}</p>
+          <span class="m-cmt-time">${esc(c.time)}</span>
+        </div>
+      `).join("");
+
+      let meta = "";
+      if (t.photos) meta += `<span class="meta-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 15l-5-5-6 6"/></svg>${t.photos}</span>`;
+      if (t.owner === "common" && t.notes && !t.expanded) {
+        meta += Object.keys(t.notes).filter(k => t.notes[k]).map(k => `<span class="mini-dot ${OWNERS[k].cls}"></span>`).join("");
+      }
+      if ((t.owner === "regular" || t.owner === "auction") && t.assignees) {
+        meta += t.assignees.map(p => `<span class="mini-av ${OWNERS[p].cls}">${OWNERS[p].short}</span>`).join("");
+      }
+
+      let drawer = "";
+      if (isShared && t.expanded) {
+        if (t.owner === "common") {
+          drawer = `<div class="m-drawer">${["p1", "p2"].map(pid => `
+            <div class="m-person-row ${OWNERS[pid].cls}">
+              <span class="mini-av">${OWNERS[pid].short}</span>
+              <input type="text" data-mnote="${t.id}" data-mp="${pid}" value="${esc(t.notes?.[pid] || "")}" placeholder="${OWNERS[pid].name} 메모…">
+            </div>
+          `).join("")}</div>`;
+        } else {
+          drawer = `<div class="m-drawer"><div class="asgn-row">${["p1", "p2"].map(pid => {
+            const on = (t.assignees || []).includes(pid);
+            return `<button class="asgn-chip ${OWNERS[pid].cls}" type="button" data-masgn="${t.id}" data-mp="${pid}" aria-pressed="${on}"><span class="mini-dot"></span>${OWNERS[pid].name}</button>`;
+          }).join("")}</div></div>`;
+        }
+      }
+
+      return `
+        <article class="m-card ${cls}">
+          <div class="m-card-top">
+            <p class="m-card-title">${esc(t.text)}</p>
+            ${isShared ? `<button class="disclose-btn" type="button" data-mexp="${t.id}" aria-expanded="${Boolean(t.expanded)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button>` : ""}
+          </div>
+          ${cmts}
+          <div class="m-card-foot">
+            <div class="m-meta">${meta}</div>
+            <div class="m-acts">
+              <button class="m-act is-move" type="button" data-mmove="${t.id}" aria-label="이동">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 16l-4-4 4-4M17 8l4 4-4 4M3 12h18"/></svg>
+              </button>
+              <button class="m-act is-done" type="button" data-mdone="${t.id}" aria-label="완료">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </button>
+              <button class="m-act" type="button" data-mdel="${t.id}" aria-label="삭제">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+          ${drawer}
+        </article>
+      `;
+    }
+
+    function renderMobileBoard() {
+      ["p1", "p2"].forEach(id => {
+        const list = mState.tasks.filter(t => t.owner === id);
+        document.getElementById(`mcards-${id}`).innerHTML = list.map(cardHtml).join("") || `<p style="margin:10px 0;text-align:center;font-size:12px;color:var(--text-3);">진행 중인 업무가 없습니다</p>`;
+        document.querySelector(`[data-mcnt="${id}"]`).textContent = list.length;
+        document.getElementById(`mlane-${id}`).classList.toggle("is-folded", mState.folded[id]);
+      });
+
+      ["common", "regular", "auction"].forEach(id => {
+        const cnt = mState.tasks.filter(t => t.owner === id).length;
+        document.querySelector(`[data-mcnt="${id}"]`).textContent = cnt;
+      });
+      document.querySelectorAll("[data-stab]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.stab === mState.sharedTab)));
+      const sharedList = mState.tasks.filter(t => t.owner === mState.sharedTab);
+      document.getElementById("mcards-shared").innerHTML = sharedList.map(cardHtml).join("") || `<p style="margin:10px 0;text-align:center;font-size:12px;color:var(--text-3);">업무가 없습니다</p>`;
+
+      document.getElementById("mBadgeActive").textContent = mState.tasks.length;
+      document.getElementById("mBadgeDone").textContent = mState.done.length;
+      document.getElementById("mTrashMeta").textContent = mState.trash.length;
+    }
+
+    function renderMobileContacts() {
+      const list = mState.contactCat === "all" ? mState.contacts : mState.contacts.filter(c => c.cat === mState.contactCat);
+      document.getElementById("mContactList").innerHTML = list.map(c => `
+        <div class="m-contact">
+          <div style="min-width:0;">
+            <div style="font-weight:600;font-size:13.5px;">${esc(c.comp)}</div>
+            <div style="font-size:12px;color:var(--text-2);">${esc(c.name)} ${c.car ? `<span class="mono" style="margin-left:4px;color:var(--text-3)">${esc(c.car)}</span>` : ""}</div>
+          </div>
+          <a class="call-btn mono" href="tel:${c.phone.replace(/-/g, "")}">전화</a>
+        </div>
+      `).join("");
+    }
+
+    function renderMobileDone() {
+      const isTrash = mState.doneMode === "trash";
+      document.getElementById("mDoneTitle").textContent = isTrash ? "휴지통" : "완료된 업무";
+      document.getElementById("mTrashToggle").textContent = isTrash ? "완료 목록" : `휴지통 (${mState.trash.length})`;
+      const mount = document.getElementById("mDoneMount");
+
+      if (isTrash) {
+        mount.innerHTML = `<div class="done-group"><div class="done-g-head">삭제된 항목 · 30일 보관</div>${mState.trash.map(t => `
+          <div class="done-row">
+            <span class="mini-av ${OWNERS[t.owner].cls}">${OWNERS[t.owner].short}</span>
+            <span class="done-txt">${esc(t.text)}</span>
+            <span class="mono" style="font-size:10.5px;color:var(--text-3)">${t.left}</span>
+            <button class="done-undo" type="button" data-mrestore="${t.id}">복구</button>
+          </div>
+        `).join("") || `<p style="padding:18px;text-align:center;color:var(--text-3);margin:0;">비어 있습니다</p>`}</div>`;
+        return;
+      }
+
+      mount.innerHTML = ["p1", "p2", "common", "auction"].map(oid => {
+        const rows = mState.done.filter(d => d.owner === oid);
+        if (!rows.length) return "";
+        return `
+          <div class="done-group ${OWNERS[oid].cls}">
+            <div class="done-g-head"><span class="mini-dot"></span>${OWNERS[oid].name}<span class="count-pill">${rows.length}</span></div>
+            ${rows.map(r => `
+              <div class="done-row">
+                <span class="done-chk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                <span class="done-txt">${esc(r.text)}</span>
+                <button class="done-undo" type="button" data-mundo="${r.id}">되돌리기</button>
+                <button class="done-del" type="button" data-mdonedel="${r.id}" aria-label="삭제"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderMobileMap() {
+      const info = STALLS[mState.hitStall];
+      document.getElementById("mHitCard").innerHTML = info
+        ? `<div style="display:flex;align-items:center;justify-content:space-between;"><strong class="mono" style="color:var(--ok);font-size:14px;">중${mState.hitStall}</strong><span class="mono" style="font-size:12px;">코어 ${info.core} · ${BREAKERS[info.core].panel} · ${info.side}</span></div><div style="font-size:12px;color:var(--text-2);">${info.lbl} · 기둥 ${info.p}</div>`
+        : "";
+      document.querySelectorAll("[data-mcore-tab]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mcoreTab === mState.activeCore)));
+      document.querySelectorAll("[data-mcore]").forEach(el => el.classList.toggle("is-hit", el.dataset.mcore === mState.activeCore));
+      document.querySelectorAll(".stall-box").forEach(el => el.classList.toggle("is-hit", el.dataset.mstall === mState.hitStall));
+
+      const b = BREAKERS[mState.activeCore];
+      const mkBank = (title, rows) => `
+        <div class="m-bank">
+          <div class="m-bank-head">${title} · ${b.panel}</div>
+          ${rows.map(r => `
+            <div class="m-brow ${r.who === "중" + mState.hitStall ? "is-hit" : ""}">
+              <span class="m-bno">${r.no}</span>
+              ${r.who.startsWith("중") ? `<button class="m-bwho" type="button" data-mstall="${r.who.slice(1)}">${r.who}</button>` : `<span style="font-size:11.5px;color:var(--text-2);">${r.who}</span>`}
+              <span class="m-blbl">${r.lbl}<i>${r.p}</i></span>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      document.getElementById("mBanksMount").innerHTML = mkBank("좌측", b.left) + mkBank("우측", b.right);
+    }
+
+    function renderMobileCal() {
+      const wds = ["일", "월", "화", "수", "목", "금", "토"];
+      const cyc = ["d", "d", "n", "n", "o", "o"];
+      let html = wds.map(w => `<div class="m-cal-wd">${w}</div>`).join("") + `<div></div><div></div>`;
+      for (let d = 1; d <= 31; d++) {
+        const s1 = cyc[(d + 5) % 6], s2 = cyc[(d + 3) % 6], s3 = cyc[(d + 1) % 6];
+        html += `<button class="m-cal-day ${d === 4 ? "is-today" : ""}" type="button" data-mcday="${d}" data-ms="${s1},${s2},${s3}"><span>${d}</span><span class="m-cal-chips"><span class="p1 s-${s1}"></span><span class="p2 s-${s2}"></span><span class="p3 s-${s3}"></span></span></button>`;
+      }
+      document.getElementById("mCalMount").innerHTML = html;
+    }
+
+    function switchMTab(tab) {
+      mState.tab = tab;
+      document.getElementById("m-view-board").hidden = tab !== "board";
+      document.getElementById("m-view-done").hidden = tab !== "done";
+      document.getElementById("m-view-map").hidden = tab !== "map";
+      document.querySelectorAll("[data-mtab]").forEach(b => b.setAttribute("aria-current", b.dataset.mtab === tab ? "page" : "false"));
+      document.getElementById("mScroll").scrollTop = 0;
+      if (tab === "done") renderMobileDone();
+      if (tab === "map") renderMobileMap();
+    }
+
+    function setTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      document.querySelectorAll("[data-stage-theme]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.stageTheme === theme)));
+    }
+
+    /* Events */
+    document.addEventListener("click", e => {
+      const wBtn = e.target.closest("[data-w]");
+      if (wBtn) {
+        document.documentElement.style.setProperty("--device-w", wBtn.dataset.w);
+        document.querySelectorAll("[data-w]").forEach(b => b.setAttribute("aria-pressed", String(b === wBtn)));
+        return;
+      }
+      const stTheme = e.target.closest("[data-stage-theme]");
+      if (stTheme) return setTheme(stTheme.dataset.stageTheme);
+
+      const mTab = e.target.closest("[data-mtab]");
+      if (mTab) return switchMTab(mTab.dataset.mtab);
+
+      const foldBtn = e.target.closest("[data-fold-lane]");
+      if (foldBtn) {
+        const id = foldBtn.dataset.foldLane;
+        mState.folded[id] = !mState.folded[id];
+        renderMobileBoard();
+        return;
+      }
+
+      const sTab = e.target.closest("[data-stab]");
+      if (sTab) { mState.sharedTab = sTab.dataset.stab; renderMobileBoard(); return; }
+
+      const expBtn = e.target.closest("[data-mexp]");
+      if (expBtn) {
+        const t = mState.tasks.find(x => x.id === expBtn.dataset.mexp);
+        if (t) { t.expanded = !t.expanded; renderMobileBoard(); }
+        return;
+      }
+
+      const asgn = e.target.closest("[data-masgn]");
+      if (asgn) {
+        const t = mState.tasks.find(x => x.id === asgn.dataset.masgn);
+        const p = asgn.dataset.mp;
+        if (t) {
+          t.assignees = t.assignees || [];
+          t.assignees = t.assignees.includes(p) ? t.assignees.filter(x => x !== p) : [...t.assignees, p];
+          renderMobileBoard();
+        }
+        return;
+      }
+
+      const moveBtn = e.target.closest("[data-mmove]");
+      if (moveBtn) {
+        const t = mState.tasks.find(x => x.id === moveBtn.dataset.mmove);
+        if (!t) return;
+        mState.movingId = t.id;
+        document.getElementById("moveTargetText").textContent = t.text;
+        document.getElementById("moveChoices").innerHTML = Object.entries(OWNERS).map(([id, o]) => `
+          <button class="sheet-row ${o.cls}" type="button" data-move-to="${id}" ${t.owner === id ? "disabled style='opacity:0.45'" : ""}>
+            <span class="p-badge">${o.short}</span>
+            <span>${o.name}</span>
+            <span class="meta">${t.owner === id ? "현재 위치" : "이동"}</span>
+          </button>
+        `).join("");
+        document.getElementById("moveSheet").classList.add("is-open");
+        return;
+      }
+
+      const moveTo = e.target.closest("[data-move-to]");
+      if (moveTo && mState.movingId) {
+        const t = mState.tasks.find(x => x.id === mState.movingId);
+        if (t) {
+          t.owner = moveTo.dataset.moveTo;
+          if (t.owner === "common" || t.owner === "regular" || t.owner === "auction") mState.sharedTab = t.owner;
+          renderMobileBoard();
+          closeSheets();
+          mToast(`${OWNERS[t.owner].name}으로 옮겼습니다.`);
+        }
+        return;
+      }
+
+      const doneBtn = e.target.closest("[data-mdone]");
+      if (doneBtn) {
+        const idx = mState.tasks.findIndex(x => x.id === doneBtn.dataset.mdone);
+        if (idx > -1) {
+          const [rem] = mState.tasks.splice(idx, 1);
+          const d = { id: "d_" + Date.now(), owner: rem.owner, text: rem.text };
+          mState.done.unshift(d);
+          renderMobileBoard();
+          mToast("완료 처리했습니다.", () => {
+            mState.done = mState.done.filter(x => x.id !== d.id);
+            mState.tasks.splice(idx, 0, rem);
+            renderMobileBoard();
+          });
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-mdel]");
+      if (delBtn) {
+        const idx = mState.tasks.findIndex(x => x.id === delBtn.dataset.mdel);
+        if (idx > -1) {
+          const [rem] = mState.tasks.splice(idx, 1);
+          const tr = { id: "x_" + Date.now(), owner: rem.owner, text: rem.text, left: "30일 남음" };
+          mState.trash.unshift(tr);
+          renderMobileBoard();
+          mToast("휴지통으로 보냈습니다.", () => {
+            mState.trash = mState.trash.filter(x => x.id !== tr.id);
+            mState.tasks.splice(idx, 0, rem);
+            renderMobileBoard();
+          });
+        }
+        return;
+      }
+
+      const addLane = e.target.closest("[data-madd]");
+      if (addLane) {
+        const text = prompt(`${OWNERS[addLane.dataset.madd].name} 새 업무 입력:`);
+        if (text && text.trim()) {
+          mState.tasks.unshift({ id: "t_" + Date.now(), owner: addLane.dataset.madd, text: text.trim(), photos: 0, comments: [] });
+          mState.folded[addLane.dataset.madd] = false;
+          renderMobileBoard();
+          mToast("새 업무를 추가했습니다.");
+        }
+        return;
+      }
+
+      const undoDone = e.target.closest("[data-mundo]");
+      if (undoDone) {
+        const idx = mState.done.findIndex(x => x.id === undoDone.dataset.mundo);
+        if (idx > -1) {
+          const [item] = mState.done.splice(idx, 1);
+          mState.tasks.unshift({ id: "t_" + Date.now(), owner: item.owner, text: item.text, photos: 0, comments: [] });
+          renderMobileBoard(); renderMobileDone(); mToast("진행 중으로 되돌렸습니다.");
+        }
+        return;
+      }
+
+      const doneDel = e.target.closest("[data-mdonedel]");
+      if (doneDel) {
+        const idx = mState.done.findIndex(x => x.id === doneDel.dataset.mdonedel);
+        if (idx > -1) {
+          const [item] = mState.done.splice(idx, 1);
+          mState.trash.unshift({ id: "x_" + Date.now(), owner: item.owner, text: item.text, left: "30일 남음" });
+          renderMobileBoard(); renderMobileDone(); mToast("휴지통으로 이동했습니다.");
+        }
+        return;
+      }
+
+      const restore = e.target.closest("[data-mrestore]");
+      if (restore) {
+        const idx = mState.trash.findIndex(x => x.id === restore.dataset.mrestore);
+        if (idx > -1) {
+          const [item] = mState.trash.splice(idx, 1);
+          mState.tasks.unshift({ id: "t_" + Date.now(), owner: item.owner, text: item.text, photos: 0, comments: [] });
+          renderMobileBoard(); renderMobileDone(); mToast("복구했습니다.");
+        }
+        return;
+      }
+
+      const cat = e.target.closest("[data-mcat]");
+      if (cat) {
+        mState.contactCat = cat.dataset.mcat;
+        document.querySelectorAll("[data-mcat]").forEach(b => b.setAttribute("aria-pressed", String(b === cat)));
+        renderMobileContacts();
+        return;
+      }
+
+      const st = e.target.closest("[data-mstall]");
+      if (st && STALLS[st.dataset.mstall]) {
+        mState.hitStall = st.dataset.mstall;
+        mState.activeCore = STALLS[mState.hitStall].core;
+        document.getElementById("mStallSearch").value = mState.hitStall;
+        renderMobileMap();
+        return;
+      }
+
+      const ct = e.target.closest("[data-mcore-tab]");
+      if (ct) { mState.activeCore = ct.dataset.mcoreTab; renderMobileMap(); return; }
+
+      const mcday = e.target.closest("[data-mcday]");
+      if (mcday) {
+        document.querySelectorAll(".m-cal-day").forEach(x => x.classList.remove("is-today"));
+        mcday.classList.add("is-today");
+        const [a, b, c] = mcday.dataset.ms.split(",");
+        const lbl = s => s === "d" ? "주" : s === "n" ? "야" : "비";
+        const cls = s => s === "d" ? "is-day" : s === "n" ? "is-night" : "is-off";
+        document.getElementById("mCalDetail").innerHTML = `
+          <strong>12월 ${mcday.dataset.mcday}일</strong>
+          <span class="shift-pills">
+            <span class="sp p1 ${cls(a)}"><span class="dot"></span>담1 ${lbl(a)}</span>
+            <span class="sp p2 ${cls(b)}"><span class="dot"></span>담2 ${lbl(b)}</span>
+            <span class="sp p3 ${cls(c)}"><span class="dot"></span>담3 ${lbl(c)}</span>
+          </span>
+        `;
+        return;
+      }
+
+      if (e.target.closest("[data-close-sheet]") || e.target.classList.contains("sheet-scrim")) {
+        closeSheets();
+      }
+    });
+
+    document.getElementById("mThemeBtn").addEventListener("click", () => {
+      setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    });
+    document.getElementById("mQuickAdd").addEventListener("click", () => {
+      const text = prompt("새 업무 입력 (박영모 칸):");
+      if (text && text.trim()) {
+        mState.tasks.unshift({ id: "t_" + Date.now(), owner: "p2", text: text.trim(), photos: 0, comments: [] });
+        switchMTab("board");
+        renderMobileBoard();
+        mToast("새 업무를 추가했습니다.");
+      }
+    });
+    document.getElementById("mContactsBtn").addEventListener("click", function () {
+      const body = document.getElementById("mContactsBody");
+      const open = this.getAttribute("aria-expanded") === "true";
+      this.setAttribute("aria-expanded", String(!open));
+      body.hidden = open;
+      document.getElementById("mContactsLbl").textContent = open ? "펼치기" : "접기";
+    });
+    document.getElementById("mTrashToggle").addEventListener("click", () => {
+      mState.doneMode = mState.doneMode === "trash" ? "done" : "trash";
+      renderMobileDone();
+    });
+    document.getElementById("mToolsBtn").addEventListener("click", () => document.getElementById("toolsSheet").classList.add("is-open"));
+    document.getElementById("mDateBtn").addEventListener("click", () => document.getElementById("calSheet").classList.add("is-open"));
+    document.getElementById("mShiftStrip").addEventListener("click", () => document.getElementById("calSheet").classList.add("is-open"));
+    document.getElementById("openCalFromTools").addEventListener("click", () => { closeSheets(); document.getElementById("calSheet").classList.add("is-open"); });
+    document.getElementById("openTrashFromTools").addEventListener("click", () => { closeSheets(); mState.doneMode = "trash"; switchMTab("done"); });
+    document.getElementById("mAcctBtn").addEventListener("click", () => mToast("내 계정: 박영모 (최고 관리자)"));
+    document.getElementById("mStallSearch").addEventListener("input", e => {
+      const v = e.target.value.replace(/[^0-9]/g, "");
+      if (STALLS[v]) { mState.hitStall = v; mState.activeCore = STALLS[v].core; renderMobileMap(); }
+    });
+
+    const initTheme = new URLSearchParams(location.search).get("theme");
+    if (initTheme === "light" || initTheme === "dark") setTheme(initTheme);
+    renderMobileBoard();
+    renderMobileContacts();
+    renderMobileCal();
+  </script>
+</body>
+</html>

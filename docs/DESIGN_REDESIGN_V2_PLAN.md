@@ -2,7 +2,7 @@
 
 > 대상 저장소: [YMO1215/elec-board](https://github.com/YMO1215/elec-board)  
 > 참고 레퍼런스: [Framer](https://www.framer.com/) · [Resend Handbook](https://resend.com/handbook) · [Linear](https://linear.app/)  
-> 변경 후 인터랙티브 샘플: [`design-sample.html`](../design-sample.html) (배포 시 `/design-sample.html`)  
+> 변경 후 인터랙티브 샘플: [`design-sample.html`](../design-sample.html) (PC · 반응형) · [`design-sample-mobile.html`](../design-sample-mobile.html) (모바일 전용 프리뷰)  
 > 작성일: 2026-12-04  
 > 방법론: **3회 재귀 브레인스토밍 (진단·DNA 추출 → 자기 비판·구조 재설계 → 픽셀 정교화·실무 검증)**
 

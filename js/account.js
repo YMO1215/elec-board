@@ -3,8 +3,11 @@
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { animateClose, wireDialog } from "./motion.js";
+import { minutesText } from "./idle.js";
 
 const MIN_PASSWORD = 4; // = lib/auth.js
+const MAX_SESSION_MIN = 365 * 24 * 60; // = lib/auth.js
+const SESSION_CHOICES = [10, 30, 60, 480, 1440, 10080, 43200]; // 10분 30분 1시간 8시간 1일 7일 30일
 
 async function api(action, { method = "POST", body } = {}) {
   const res = await fetch(`api/auth?action=${action}`, {
@@ -148,7 +151,7 @@ export function openAccount(me, {
     }
     box.append(h("ul", { class: "acct-list" }, users.map((u) => h("li", { class: "acct-row" },
       h("div", { class: "acct-who" }, h("b", {}, u.name), h("span", {}, u.username), u.admin ? h("i", { class: "acct-badge" }, "최고 관리자") : null),
-      h("div", { class: "acct-grid" }, ...lanePicker(u), ...journalSwitch(u)),
+      h("div", { class: "acct-grid" }, ...lanePicker(u), ...journalSwitch(u), ...sessionPicker(u)),
       h("div", { class: "acct-actions" },
         h("button", { class: "text-btn btn-chip", type: "button", onClick: () => changeId(u) }, "아이디 바꾸기"),
         h("button", { class: "text-btn btn-chip", type: "button", onClick: () => rename(u) }, "이름 바꾸기"),
@@ -176,6 +179,32 @@ export function openAccount(me, {
       Array.isArray(u.lanes)
         ? h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: () => set(null) }, "기본으로")
         : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 모든 칸" : byName.length ? "기본: 이름이 같은 칸" : "기본: 모든 칸"))];
+  }
+
+  /**
+   * 로그인 유지 시간: how long this account stays signed in without being used. Unset = default (최고 관리자 10분,
+   * others 30일 — renewed whenever the app opens). A chosen time works like the 최고 관리자 rule: the app renews the
+   * session while in use and signs out after that long without use.
+   */
+  function sessionPicker(u) {
+    const cur = Number.isInteger(u.sessionMin) ? u.sessionMin : null;
+    const set = (sessionMin, label) => update(u, { sessionMin }, `${u.name}의 로그인 유지 시간을 ${label}${label.endsWith("일") ? "로" : "으로"} 바꿨어요` + (u.id === me.id ? "" : " — 그 사람은 다시 로그인하면 적용돼요"));
+    const choices = SESSION_CHOICES.includes(cur) || cur === null ? SESSION_CHOICES : [...SESSION_CHOICES, cur].sort((a, b) => a - b);
+    const custom = () => {
+      const raw = window.prompt(`${u.name}의 로그인 유지 시간 (분 단위 숫자, 1 ~ ${MAX_SESSION_MIN}). 예: 90`, cur ? String(cur) : "");
+      if (raw === null || !raw.trim()) return;
+      const n = Number(raw.trim());
+      if (!Number.isInteger(n) || n < 1 || n > MAX_SESSION_MIN) { toast(`1 ~ ${MAX_SESSION_MIN} 사이의 분 단위 숫자를 입력하세요.`); return; }
+      set(n, minutesText(n));
+    };
+    return [h("span", { class: "acct-lanes-label" }, "로그인 유지"), h("div", { class: "acct-lanes", role: "group", "aria-label": `${u.name}의 로그인 유지 시간` },
+      choices.map((m) => h("button", {
+        class: "acct-lane acct-opt", type: "button", "aria-pressed": String(cur === m), onClick: () => (cur === m ? null : set(m, minutesText(m))),
+      }, minutesText(m))),
+      h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: custom }, "직접 입력"),
+      cur !== null
+        ? h("button", { class: "text-btn acct-lanes-reset", type: "button", onClick: () => set(null, "기본") }, "기본으로")
+        : h("span", { class: "acct-lanes-default" }, u.admin ? "기본: 10분 안 쓰면 로그아웃" : "기본: 30일 (앱을 열 때마다 연장)"))];
   }
 
   /** 검침일지 tab (PC only): always for a 최고 관리자, otherwise only when granted here. */

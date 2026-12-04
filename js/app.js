@@ -29,7 +29,7 @@ import { renderAuctionMap } from "./auctionview.js";
 import { renderJournal } from "./journalview.js";
 import { fetchUsage, formatBytes, usageEl } from "./usage.js";
 import { ensureLogin, logout, openAccount, renewSession, showLogin } from "./account.js";
-import { watchIdle } from "./idle.js";
+import { minutesText, watchIdle } from "./idle.js";
 
 // Login first: nothing of the board — not even this browser's cached copy — is drawn before the server knows who
 // this is. null = no shared storage / offline: the app runs on this device only, as before logins existed.
@@ -174,7 +174,7 @@ function startIdle() {
     renew: renewSession,
     onIdle: async () => {
       await logout();
-      relogin(`${me.idleMin}분 동안 사용하지 않아 자동 로그아웃됐어요. 다시 로그인하세요.`);
+      relogin(`${minutesText(me.idleMin)} 동안 사용하지 않아 자동 로그아웃됐어요. 다시 로그인하세요.`);
     },
   });
 }

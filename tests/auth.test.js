@@ -31,7 +31,7 @@ test("login sets an HttpOnly Secure session cookie; me works with it and refresh
   const store = memoryStore();
   const out = await login(store, "ADMIN ", "1234"); // case / spaces forgiven in the id
   assert.equal(out.status, 200);
-  assert.deepEqual(out.json.user, { id: out.json.user.id, username: "admin", name: "최고 관리자", admin: true, defaultPw: true, lanes: null, journal: true, journalGranted: false, idleMin: 10 });
+  assert.deepEqual(out.json.user, { id: out.json.user.id, username: "admin", name: "최고 관리자", admin: true, defaultPw: true, lanes: null, journal: true, journalGranted: false, idleMin: 10, sessionMin: null });
   assert.match(out.setCookie, /HttpOnly/);
   assert.match(out.setCookie, /Secure/);
   assert.match(out.setCookie, /SameSite=Lax/);

@@ -8,6 +8,13 @@ const KEY = "elec-board:last-use";
 const EVENTS = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"];
 export const RENEW_MS = 60_000;
 
+/** 10 -> "10분", 60 -> "1시간", 90 -> "90분", 120 -> "2시간", 1440 -> "1일", 43200 -> "30일" (whole hours / days get the bigger unit). */
+export function minutesText(min) {
+  if (min >= 1440 && min % 1440 === 0) return `${min / 1440}일`;
+  if (min >= 60 && min % 60 === 0) return `${min / 60}시간`;
+  return `${min}분`;
+}
+
 /** ms left before the idle sign-out (0 = now). */
 export function idleLeft(lastUse, now, idleMs) {
   return Math.max(0, lastUse + idleMs - now);

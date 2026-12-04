@@ -1809,7 +1809,16 @@ function complete(task, button) {
 // ---------------------------------------------------------------- per-person lines on common tasks
 
 const openLines = new Set(); // task ids whose lines are open; survives re-renders
-const folded = new Set(); // lanes folded on phones (memory only, per session)
+const LANES_FOLDED_KEY = "magnet-board:lanes-folded";
+const folded = new Set((() => { // lanes the owner folded; remembered on this device across reloads (not shared with the team)
+  try {
+    const v = JSON.parse(storage.getItem(LANES_FOLDED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch { return []; }
+})());
+function saveFolded() {
+  try { storage.setItem(LANES_FOLDED_KEY, JSON.stringify([...folded])); } catch { /* private mode: just remember for this visit */ }
+}
 
 function personLines(task) {
   const panelId = `lines-${task.id}`;
@@ -2220,8 +2229,9 @@ function render() {
         h("button", { class: "icon-btn add", type: "button", "aria-label": `${p.name}에게 업무 추가`, onClick: () => startEdit(p.id, null) }, icon("plus")),
         h("button", { class: "icon-btn collapse", type: "button", "aria-label": `${p.name} 목록`, "aria-expanded": String(!folded.has(p.id)),
           onClick: (e) => {
-            const nowFolded = lane.classList.toggle("is-collapsed"); // in-memory only, per session
+            const nowFolded = lane.classList.toggle("is-collapsed");
             if (nowFolded) folded.add(p.id); else folded.delete(p.id);
+            saveFolded();
             e.currentTarget.setAttribute("aria-expanded", String(!nowFolded));
           } }, icon("chevron-down"))),
       dropZone(p.id, "stack"));

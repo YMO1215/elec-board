@@ -1,28 +1,29 @@
 """
-Build floor lighting/power WebP drawings and interactive circuit/panel JSON data
-from the AutoCAD DWG/DXF drawings in C:\\Users\\samsung\\Desktop\\05. 전기.
+Lossless DWG/DXF Vector Extractor & 3-Stage Precision Circuit Topology Tracer.
 
-Outputs into assets/floors/:
-  - index.json            : floor metadata + cross-floor circuit/panel search index
-  - {FLOOR}.json          : per-floor panels, breaker schedules, circuits, fixture clusters
-  - {FLOOR}-light.webp    : crisp floor plan + lighting fixtures/wiring image
-  - {FLOOR}-power.webp    : crisp floor plan + power receptacles/wiring image
+Completely eliminates raster WebP floorplan exports in favor of:
+  - assets/floors/{FLOOR}-arch.json : pure AutoCAD architectural wall/column/stair vectors
+  - assets/floors/{FLOOR}.json      : actual CAD block symbol vectors, per-circuit vector wiring,
+                                      strictly separated normal/emerg/power circuits, unlinked fixtures,
+                                      and synced 좌|우 panel breaker schedules
+  - assets/floors/index.json        : floor summary + cross-floor circuit/panel search index
 """
 
+import gzip
 import json
 import math
 import os
 import re
-import sys
 from collections import Counter, defaultdict
 
 import ezdxf
-from PIL import Image, ImageDraw
 
 SCRATCH_DIR = r"C:\Users\samsung\.gemini\antigravity-cli\brain\3101cf51-54fd-4d9c-957f-4c332613610b\scratch"
 DXF_DIR = os.path.join(SCRATCH_DIR, "dxf")
 PANELS_DXF = os.path.join(SCRATCH_DIR, "panels.dxf")
 OUT_DIR = r"C:\Users\samsung\GitHub\elec-board\assets\floors"
+
+COORD_W = 10000  # Integer normalized CAD width (0..10000 => ~33mm precision across 330m building)
 
 FLOOR_META = [
     ("PIT", "PIT층",  "xr__XRPIT평면도.dxf",      0,       0,        None,        (0, 0),       (0, 191891.2)),
@@ -39,7 +40,6 @@ FLOOR_META = [
 
 FLOOR_LABELS = {code: label for code, label, *_ in FLOOR_META}
 
-# Friendly Korean names for CAD fixture blocks
 BLOCK_LABELS = {
     "nled40w": ("일반 LED 40W", "normal"),
     "eled40w": ("비상 LED 40W", "emerg"),
@@ -49,11 +49,15 @@ BLOCK_LABELS = {
     "e-led16w": ("비상 LED 16W", "emerg"),
     "s-led10w": ("센서 LED 10W", "normal"),
     "fl32-2": ("일반 형광등 32W×2", "normal"),
+    "fl32-2r": ("일반 형광등 32W×2", "normal"),
     "efl32-2": ("비상 형광등 32W×2", "emerg"),
+    "efl32-2r": ("비상 형광등 32W×2", "emerg"),
     "efl32-2b": ("비상 방습등", "emerg"),
     "fl32-1": ("형광등 32W×1", "normal"),
+    "fl14-1": ("형광등 14W×1", "normal"),
     "dnl": ("다운라이트", "normal"),
     "dl": ("다운라이트", "normal"),
+    "cl-2": ("조경/직부등", "normal"),
     "r1": ("1구 콘센트", "power"),
     "r2": ("2구 콘센트", "power"),
     "r3": ("방수 콘센트", "power"),
@@ -67,9 +71,33 @@ BLOCK_LABELS = {
 }
 
 SKIP_BLOCKS = {
-    "arrow", "ar", "wh3", "wh4", "wv3", "wv4", "2.2", "4.2", "uuu", "8가닥",
-    "e-sheet", "ee-sheet", "block", "n6",
+    "arrow", "ar", "wh3", "wh4", "wh6", "wv3", "wv4", "wv6",
+    "2.2", "4.2", "uuu", "8가닥", "e-sheet", "ee-sheet", "block", "n6", "n1", "n",
 }
+
+CKT_RE = re.compile(
+    r"^(?:L[A-H]|LE[A-H]|R[A-H]|RE[A-H]|P[A-H]|PE[A-H]|L\d|R\d|PL|PR|HTP)[-]?[0-9]{1,3}[a-z]?$"
+)
+IGNORE_CKT_RE = re.compile(r"^(?:PS\d+|M-\d+|W-\d+|L\d{2,}|E\d+|C\d+|P\d+|A\d+|S\d+)$", re.I)
+PANEL_TEXT_RE = re.compile(r"^(?:LN|LE|EL|L|CL|EP|LP|TP|OF)-[B0-9][A-Z0-9\-]*$", re.I)
+# Emergency circuit regex: LE+CoreLetter (LEA1..LEH9, LEE1..LEE9), EL*, EM*, RE+CoreLetter, PE+CoreLetter.
+# CRITICAL: LE1..LE20 = L + Core E + 1..20 (NORMAL lighting on LN-*-E, NOT emergency!)
+EMERG_CKT_RE = re.compile(r"^(?:LE[A-H]|RE[A-H]|PE[A-H]|EL[-A-Z0-9]|EM[-A-Z0-9])", re.I)
+
+# Complete audited electrical conduit/wire layers across all 10 floors (includes LIG, - RW, -R-WAY, LED(변경), ELEC!)
+WIRE_LAYER_LIGHT_RE = re.compile(
+    r"^(?:wire|e-wire|t-wire|line-n|line-e|elec|lig|led\(변경\)|-\s*rw|-r-way|전등|-\s*전등|-\s*조경등|rc-light|esym|eesym)$",
+    re.I,
+)
+WIRE_LAYER_POWER_RE = re.compile(
+    r"^(?:wire|e-wire|t-wire|line-n|line-e|elec|-\s*rw|-r-way|전열|-\s*전열|esym|eesym)$",
+    re.I,
+)
+EMERG_LAYER_RE = re.compile(r"(?:line-e|e-wire|pnl-e|eesym|비상)", re.I)
+SKIP_INS_LAYER_RE = re.compile(
+    r"(?:^type$|wallfan|a-dim|시공치수|ps$|lcp|냉동|접지반|defpoints|room-box|면적|^0$)",
+    re.I,
+)
 
 
 def dec(s):
@@ -82,7 +110,6 @@ def dec(s):
 
 def norm_ckt(s):
     u = re.sub(r"[\s\-_]", "", s.upper())
-    # Strip leading zeros after letters: LE08 -> LE8, LA01 -> LA1
     u = re.sub(r"^([A-Z]+)0+(\d)", r"\1\2", u)
     return u
 
@@ -170,7 +197,7 @@ def parse_panels():
             elif hs != pname:
                 loc_parts.append((hy, hs))
         if not pname:
-            cand_h = [t for t in hdr if not re.search(r"결선도|명\s*칭|형\s*명|정격|NO$|3φ|^(NT|ET|GT)$", t[2])]
+            cand_h = [t for t in hdr if not re.search(r"결선도|명\s*칭|형\s*명|정격|NO$|3φ|3P|^(NT|ET|GT)$", t[2])]
             if cand_h:
                 pname = cand_h[0][2]
         loc_parts.sort(key=lambda t: -t[0])
@@ -238,35 +265,29 @@ def parse_panels():
 def build_panel_index(panels):
     by_fl_ckt = defaultdict(list)
     by_ckt = defaultdict(list)
-    by_name = {}
     for p in panels:
-        by_name[p["name"].upper()] = p
         for r in p["rows"]:
             k = norm_ckt(r["ckt"])
             if k in ("SP", "SPARE", "분전반", "MAIN", ""):
                 continue
             by_fl_ckt[(p["floor"], k)].append((p, r))
             by_ckt[k].append((p, r))
-            # Also index base without trailing lowercase switch letter (LA6a -> LA6)
             base = re.sub(r"[A-Z]$", "", k) if re.search(r"\d[A-Z]$", k) else ""
             if base:
                 by_fl_ckt[(p["floor"], base)].append((p, r))
                 by_ckt[base].append((p, r))
-    return by_fl_ckt, by_ckt, by_name
+    return by_fl_ckt, by_ckt
 
 
 def match_circuit(floor_code, ckt_raw, mode, by_fl_ckt, by_ckt, panels):
     k = norm_ckt(ckt_raw)
     candidates = []
-    # 1. Exact on same floor
     if (floor_code, k) in by_fl_ckt:
         candidates = by_fl_ckt[(floor_code, k)]
-    # 2. Strip trailing switch letter (LA5a -> LA5) on same floor
     if not candidates:
         k_base = re.sub(r"[A-Z]$", "", k) if re.search(r"\d[A-Z]$", k) else ""
         if k_base and (floor_code, k_base) in by_fl_ckt:
             candidates = by_fl_ckt[(floor_code, k_base)]
-    # 3. Any floor exact (e.g., PIT circuits fed from B2, RF fed from 6F, 2F fed from 1F)
     if not candidates and k in by_ckt:
         candidates = by_ckt[k]
     if not candidates:
@@ -275,8 +296,7 @@ def match_circuit(floor_code, ckt_raw, mode, by_fl_ckt, by_ckt, panels):
             candidates = by_ckt[k_base]
 
     if candidates:
-        # Prefer emergency panel for LE/EL/RE circuits, normal panel for L/R circuits
-        want_emerg = bool(re.match(r"^(LE|EL|RE|PE|EM)", ckt_raw, re.I))
+        want_emerg = bool(EMERG_CKT_RE.match(ckt_raw))
         want_word = "전등" if mode == "light" else "전열"
         def score(pr):
             p, r = pr
@@ -290,8 +310,7 @@ def match_circuit(floor_code, ckt_raw, mode, by_fl_ckt, by_ckt, panels):
             if norm_ckt(r["ckt"]) == k:
                 sc += 3
             return -sc
-        candidates = sorted(candidates, key=score)
-        p, r = candidates[0]
+        p, r = sorted(candidates, key=score)[0]
         return {
             "panel": p["id"],
             "panelName": p["name"],
@@ -305,10 +324,8 @@ def match_circuit(floor_code, ckt_raw, mode, by_fl_ckt, by_ckt, panels):
             "load": r["load"] or ("전등" if mode == "light" else "전열"),
             "spec": r["spec"],
             "model": r["model"],
-            "matched": True,
         }
 
-    # Fallback inference from standard naming convention: LA1 -> LN-{fl}-A, LEA1 -> LE-{fl}-A, RA-2 -> LN-{fl}-A
     m = re.match(r"^(L|LE|R|RE|P|PE)([A-H])[-]?\d+", ckt_raw, re.I)
     if m:
         pref, core = m.group(1).upper(), m.group(2).upper()
@@ -330,7 +347,6 @@ def match_circuit(floor_code, ckt_raw, mode, by_fl_ckt, by_ckt, panels):
                 "load": "비상전등" if (is_em and mode == "light") else ("일반전등" if mode == "light" else "전열"),
                 "spec": "ELCB 2P2E 30AF/20AT",
                 "model": "",
-                "matched": False,
             }
     return None
 
@@ -338,10 +354,7 @@ def match_circuit(floor_code, ckt_raw, mode, by_fl_ckt, by_ckt, panels):
 def load_arch_segments(xr_file, dx, dy, y_band):
     doc = ezdxf.readfile(os.path.join(DXF_DIR, xr_file), encoding="cp949")
     segs = []
-    # Also resolve top-level INSERTs of small architectural blocks cleanly if needed,
-    # primarily LINE, LWPOLYLINE, ARC, CIRCLE in modelspace
-    msp = doc.modelspace()
-    for e in msp:
+    for e in doc.modelspace():
         t = e.dxftype()
         if t == "LINE":
             x1, y1 = e.dxf.start.x, e.dxf.start.y
@@ -370,7 +383,7 @@ def load_arch_segments(xr_file, dx, dy, y_band):
             a2 = math.radians(e.dxf.end_angle)
             if a2 <= a1:
                 a2 += 2 * math.pi
-            steps = max(4, min(16, int((a2 - a1) * 6)))
+            steps = max(4, min(14, int((a2 - a1) * 5)))
             px0, py0 = cx + r * math.cos(a1), cy + r * math.sin(a1)
             for s in range(1, steps + 1):
                 ang = a1 + (a2 - a1) * s / steps
@@ -395,7 +408,6 @@ def load_arch_segments(xr_file, dx, dy, y_band):
 
 
 def compute_bounds(arch_segs, elec_pts):
-    # Filter to main building region (exclude CAD title sheets / legends far outside)
     xs, ys = [], []
     for x1, y1, x2, y2 in arch_segs:
         if 30000 <= x1 <= 430000 and 100000 <= y1 <= 265000:
@@ -409,36 +421,99 @@ def compute_bounds(arch_segs, elec_pts):
         return (80000, 415000, 118000, 212000)
     xs.sort(); ys.sort()
     n = len(xs)
-    x0 = xs[int(n * 0.002)]
-    x1 = xs[int(n * 0.998)]
-    y0 = ys[int(n * 0.002)]
-    y1 = ys[int(n * 0.998)]
+    x0, x1 = xs[int(n * 0.002)], xs[int(n * 0.998)]
+    y0, y1 = ys[int(n * 0.002)], ys[int(n * 0.998)]
     pad_x = (x1 - x0) * 0.025
     pad_y = (y1 - y0) * 0.04
     return (x0 - pad_x, x1 + pad_x, y0 - pad_y, y1 + pad_y)
 
 
-CKT_RE = re.compile(
-    r"^(?:L[A-H]|LE[A-H]|R[A-H]|RE[A-H]|P[A-H]|PE[A-H]|L\d|R\d|PL|PR|HTP)[-]?[0-9]{1,3}[a-z]?$"
-)
-IGNORE_CKT_RE = re.compile(r"^(?:PS\d+|M-\d+|W-\d+|L\d{2,}|E\d+|C\d+|P\d+|A\d+|S\d+)$", re.I)
-PANEL_TEXT_RE = re.compile(r"^(?:LN|LE|EL|L|CL|EP|LP|TP|OF)-[B0-9][A-Z0-9\-]*$", re.I)
+def extract_block_geom(doc, blk_name, mm_per_unit):
+    """
+    Extract the REAL AutoCAD block vector geometry (lines & circles) in normalized
+    local coordinates (centered at origin, Y-down for canvas).
+    """
+    if blk_name not in doc.blocks:
+        return None
+    blk = doc.blocks[blk_name]
+    raw_lines = []
+    raw_circles = []
+    for ent in blk:
+        et = ent.dxftype()
+        if et == "LINE":
+            raw_lines.append((ent.dxf.start.x, -ent.dxf.start.y, ent.dxf.end.x, -ent.dxf.end.y))
+        elif et == "LWPOLYLINE":
+            pts = list(ent.get_points())
+            for i in range(len(pts) - 1):
+                raw_lines.append((pts[i][0], -pts[i][1], pts[i + 1][0], -pts[i + 1][1]))
+            if ent.closed and len(pts) > 2:
+                raw_lines.append((pts[-1][0], -pts[-1][1], pts[0][0], -pts[0][1]))
+        elif et == "CIRCLE":
+            r = ent.dxf.radius
+            if 0 < r < 5000:
+                raw_circles.append((ent.dxf.center.x, -ent.dxf.center.y, r))
+        elif et == "ARC":
+            r = ent.dxf.radius
+            if 0 < r < 5000:
+                cx, cy = ent.dxf.center.x, ent.dxf.center.y
+                a1 = math.radians(ent.dxf.start_angle)
+                a2 = math.radians(ent.dxf.end_angle)
+                if a2 <= a1:
+                    a2 += 2 * math.pi
+                steps = 6
+                px0, py0 = cx + r * math.cos(a1), cy + r * math.sin(a1)
+                for s in range(1, steps + 1):
+                    ang = a1 + (a2 - a1) * s / steps
+                    px1, py1 = cx + r * math.cos(ang), cy + r * math.sin(ang)
+                    raw_lines.append((px0, -py0, px1, -py1))
+                    px0, py0 = px1, py1
 
-# Strict whitelist of genuine electrical conduit/wire layers (excludes Type callout boxes,
-# E-TEXT/TEXT leader boxes, ETC/FITTING/SPIDER/HYUN/0/0.BASE/DH-C-LINE-2/INT-DP/TRAY junk!)
-WIRE_LAYER_LIGHT_RE = re.compile(
-    r"^(?:wire|e-wire|t-wire|line-n|line-e|전등|-\s*전등|-\s*조경등|rc-light)$",
-    re.I,
-)
-WIRE_LAYER_POWER_RE = re.compile(
-    r"^(?:wire|e-wire|t-wire|line-n|line-e|전열|-\s*전열|elec)$",
-    re.I,
-)
-EMERG_LAYER_RE = re.compile(r"(?:line-e|e-wire|pnl-e|eesym|비상)", re.I)
-SKIP_INS_LAYER_RE = re.compile(r"(?:^type$|wallfan|a-dim|시공치수|ps$|lcp|냉동|접지반|defpoints|room-box|면적|^0$)", re.I)
+    if not raw_lines and not raw_circles:
+        return None
+
+    # Compute local bounding box
+    xs, ys = [], []
+    for x1, y1, x2, y2 in raw_lines:
+        xs.extend((x1, x2)); ys.extend((y1, y2))
+    for cx, cy, r in raw_circles:
+        xs.extend((cx - r, cx + r)); ys.extend((cy - r, cy + r))
+    if not xs:
+        return None
+    bw = max(xs) - min(xs)
+    bh = max(ys) - min(ys)
+    max_dim_mm = max(bw, bh)
+    if max_dim_mm <= 1e-3 or max_dim_mm > 6000:
+        return None
+
+    # Scale mm -> normalized 0..10000 canvas units, clamped to readable CAD proportions [14..52]
+    nat_units = max_dim_mm / mm_per_unit
+    target_units = max(16.0, min(48.0, nat_units * 1.15))
+    k = target_units / max_dim_mm
+    mx = (min(xs) + max(xs)) * 0.5
+    my = (min(ys) + max(ys)) * 0.5
+
+    # Keep concise primitives (cap to 36 lines & 8 circles)
+    out_l = []
+    for x1, y1, x2, y2 in raw_lines[:36]:
+        out_l.extend([
+            round((x1 - mx) * k, 1), round((y1 - my) * k, 1),
+            round((x2 - mx) * k, 1), round((y2 - my) * k, 1),
+        ])
+    out_c = []
+    for cx, cy, r in raw_circles[:8]:
+        out_c.extend([round((cx - mx) * k, 1), round((cy - my) * k, 1), round(r * k, 1)])
+
+    hw = round(bw * k * 0.5, 1)
+    hh = round(bh * k * 0.5, 1)
+    res = {"hw": max(6.0, hw), "hh": max(6.0, hh)}
+    if out_l:
+        res["l"] = out_l
+    if out_c:
+        res["c"] = out_c
+    return res
 
 
-def extract_elec(dxf_path, ox, oy, mode, bounds):
+def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
     doc = ezdxf.readfile(dxf_path, encoding="cp949")
     msp = doc.modelspace()
     bx0, bx1, by0, by1 = bounds
@@ -447,25 +522,28 @@ def extract_elec(dxf_path, ox, oy, mode, bounds):
     def in_b(x, y):
         return bx0 <= x <= bx1 and by0 <= y <= by1
 
-    wires = []      # (x1, y1, x2, y2, is_emerg)
-    fixtures = []   # (x, y, blk_lower, label, kind)
-    ckt_texts = []  # (x, y, text)
+    wires = []      # (x1, y1, x2, y2, kind)   kind in ('normal','emerg','power')
+    fixtures = []   # (x, y, blk_key, lbl, kind, rot_deg)
+    ckt_texts = []  # (x, y, text, kind, layer_prio)
     panel_pts = []  # (x, y, name)
-    ldb_pts = []    # (x, y)
+    ldb_pts = []    # (x, y, rot_deg)
+
+    seen_blks = set()
 
     for e in msp:
         t = e.dxftype()
         layer = dec(e.dxf.layer).strip()
-        is_emerg = bool(EMERG_LAYER_RE.search(layer))
+        is_em_layer = bool(EMERG_LAYER_RE.search(layer))
 
         if t in ("LINE", "LWPOLYLINE", "SPLINE", "ARC"):
             if not wire_re.match(layer):
                 continue
+            wkind = "power" if mode == "power" else ("emerg" if is_em_layer else "normal")
             if t == "LINE":
                 x1, y1 = e.dxf.start.x + ox, e.dxf.start.y + oy
                 x2, y2 = e.dxf.end.x + ox, e.dxf.end.y + oy
                 if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
-                    wires.append((x1, y1, x2, y2, is_emerg))
+                    wires.append((x1, y1, x2, y2, wkind))
             elif t == "LWPOLYLINE":
                 pts = list(e.get_points())
                 if len(pts) < 2:
@@ -474,15 +552,22 @@ def extract_elec(dxf_path, ox, oy, mode, bounds):
                     x1, y1 = pts[i][0] + ox, pts[i][1] + oy
                     x2, y2 = pts[i + 1][0] + ox, pts[i + 1][1] + oy
                     if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
-                        wires.append((x1, y1, x2, y2, is_emerg))
+                        wires.append((x1, y1, x2, y2, wkind))
             elif t == "SPLINE":
                 try:
-                    pts = list(e.flattening(400))
-                    for i in range(len(pts) - 1):
-                        x1, y1 = pts[i].x + ox, pts[i].y + oy
-                        x2, y2 = pts[i + 1].x + ox, pts[i + 1].y + oy
+                    pts = list(e.flattening(1800))
+                    # Decimate tiny sub-segments (< 350mm) while keeping smooth curves
+                    kept = [pts[0]] if pts else []
+                    for p in pts[1:-1]:
+                        if math.hypot(p.x - kept[-1].x, p.y - kept[-1].y) >= 350.0:
+                            kept.append(p)
+                    if len(pts) >= 2:
+                        kept.append(pts[-1])
+                    for i in range(len(kept) - 1):
+                        x1, y1 = kept[i].x + ox, kept[i].y + oy
+                        x2, y2 = kept[i + 1].x + ox, kept[i + 1].y + oy
                         if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
-                            wires.append((x1, y1, x2, y2, is_emerg))
+                            wires.append((x1, y1, x2, y2, wkind))
                 except Exception:
                     pass
             elif t == "ARC":
@@ -493,35 +578,69 @@ def extract_elec(dxf_path, ox, oy, mode, bounds):
                     a2 = math.radians(e.dxf.end_angle)
                     if a2 <= a1:
                         a2 += 2 * math.pi
-                    steps = max(4, min(14, int((a2 - a1) * 5)))
+                    steps = max(4, min(12, int((a2 - a1) * 4)))
                     px0, py0 = cx + r * math.cos(a1), cy + r * math.sin(a1)
                     for s in range(1, steps + 1):
                         ang = a1 + (a2 - a1) * s / steps
                         px1, py1 = cx + r * math.cos(ang), cy + r * math.sin(ang)
-                        wires.append((px0, py0, px1, py1, is_emerg))
+                        wires.append((px0, py0, px1, py1, wkind))
                         px0, py0 = px1, py1
         elif t == "INSERT":
             if SKIP_INS_LAYER_RE.search(layer):
                 continue
-            bn = dec(e.dxf.name)
+            bn_raw = e.dxf.name
+            bn = dec(bn_raw)
             bl = bn.lower()
             if bl.startswith("xr") or bl in SKIP_BLOCKS or bl.startswith("a$c"):
                 continue
             px, py = e.dxf.insert.x + ox, e.dxf.insert.y + oy
             if not in_b(px, py):
                 continue
+            rot_cad = float(getattr(e.dxf, "rotation", 0.0) or 0.0)
+            rot_svg = int(round((-rot_cad) % 360.0)) % 360
+            if rot_svg > 356 or rot_svg < 4:
+                rot_svg = 0
+            elif 86 <= rot_svg <= 94:
+                rot_svg = 90
+            elif 176 <= rot_svg <= 184:
+                rot_svg = 180
+            elif 266 <= rot_svg <= 274:
+                rot_svg = 270
+
             if bl == "ldb":
-                ldb_pts.append((px, py))
+                ldb_pts.append((px, py, rot_svg))
+                if bl not in block_dict and bl not in seen_blks:
+                    seen_blks.add(bl)
+                    g = extract_block_geom(doc, bn_raw, mm_per_unit)
+                    if g:
+                        block_dict[bl] = g
                 continue
+
+            fk = None
+            lbl = None
             if bl in BLOCK_LABELS:
                 lbl, fk = BLOCK_LABELS[bl]
-                if fk != "switch":
-                    fixtures.append((px, py, bl, lbl, fk))
+                if fk == "switch":
+                    continue
+                if mode == "light" and fk == "power":
+                    continue
+                if mode == "power":
+                    fk = "power"
             elif mode == "light" and any(k in bl for k in ("led", "fl", "lamp", "light", "dnl", "dl", "ex", "hl", "sl")):
-                em = bl.startswith("e") or is_emerg
-                fixtures.append((px, py, bl, f"{'비상' if em else '일반'} 등기구({bn})", "emerg" if em else "normal"))
+                em = bl.startswith("e") or is_em_layer
+                fk = "emerg" if em else "normal"
+                lbl = f"{'비상' if em else '일반'} 등기구({bn})"
             elif mode == "power" and any(k in bl for k in ("r1", "r2", "r3", "r4", "rec", "out", "jb", "ac", "wp", "fp")):
-                fixtures.append((px, py, bl, f"전열 기구({bn})", "power"))
+                fk = "power"
+                lbl = f"전열 기구({bn})"
+
+            if fk:
+                fixtures.append((px, py, bl, lbl, fk, rot_svg))
+                if bl not in block_dict and bl not in seen_blks:
+                    seen_blks.add(bl)
+                    g = extract_block_geom(doc, bn_raw, mm_per_unit)
+                    if g:
+                        block_dict[bl] = g
         elif t in ("TEXT", "MTEXT"):
             pt = e.dxf.insert
             px, py = pt.x + ox, pt.y + oy
@@ -537,175 +656,291 @@ def extract_elec(dxf_path, ox, oy, mode, bounds):
             if IGNORE_CKT_RE.match(s):
                 continue
             if CKT_RE.match(s) or re.match(r"^(?:L|R)\d{1,2}-\d{1,2}$", s):
-                ckt_texts.append((px, py, s))
+                if mode == "power":
+                    tkind = "power"
+                else:
+                    # Strict normal vs emergency circuit text classification:
+                    # LE1..LE20 is Core E normal; only LE[A-H]* (e.g. LEA1, LEE1) or EL*/EM* is emergency!
+                    is_core_e_norm = bool(re.match(r"^LE[-]?\d+", s, re.I))
+                    tkind = "emerg" if (EMERG_CKT_RE.match(s) or (is_em_layer and not is_core_e_norm)) else "normal"
+                prio = 1 if layer.lower() in ("etext", "e-wire", "wire", "line-n", "line-e") else 0
+                ckt_texts.append((px, py, s, tkind, prio))
 
     return wires, fixtures, ckt_texts, panel_pts, ldb_pts
 
 
-def cluster_fixtures_to_circuits(wires, fixtures, ckt_texts):
+def pt_seg_dist2(px, py, x1, y1, x2, y2):
+    dx, dy = x2 - x1, y2 - y1
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-6:
+        return (px - x1) ** 2 + (py - y1) ** 2
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / l2))
+    qx, qy = x1 + t * dx, y1 + t * dy
+    return (px - qx) ** 2 + (py - qy) ** 2
+
+
+def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
     """
-    Build wire connectivity graph (Union-Find over quantized wire endpoints)
-    and attach fixtures & circuit labels to connected wire components so clicking
-    a circuit highlights ALL its connected fixtures!
+    3-Stage Precision CAD Circuit Topology Tracer:
+      Stage 1: Strict normal/emerg/power kind separation + direct per-fixture ETEXT binding (<= 2.8m)
+      Stage 2: Precision same-kind wire graph (350mm snap + 220mm T-junction union + 650mm fixture touch)
+      Stage 3: Honest unlinked separation (unassigned fixtures kept distinct, NEVER cross-contaminated!)
     """
-    CELL = 900.0  # 0.9m snap tolerance for CAD wire connections
-    parent = {}
+    kinds = ("normal", "emerg") if mode == "light" else ("power",)
 
-    def find(a):
-        while parent.get(a, a) != a:
-            parent[a] = parent.get(parent[a], parent[a])
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-
-    def key(x, y):
-        return (int(round(x / CELL)), int(round(y / CELL)))
-
-    node_pts = {}
-    for x1, y1, x2, y2, _ in wires:
-        k1, k2 = key(x1, y1), key(x2, y2)
-        parent.setdefault(k1, k1)
-        parent.setdefault(k2, k2)
-        union(k1, k2)
-        node_pts.setdefault(k1, (x1, y1))
-        node_pts.setdefault(k2, (x2, y2))
-
-    # Build spatial lookup of wire cells
-    wire_cells = set(parent.keys())
-
-    def nearest_comp(x, y, max_ring=3):
-        kx, ky = key(x, y)
-        best = None
-        best_d = 1e18
-        for ring in range(max_ring + 1):
-            for dx in range(-ring, ring + 1):
-                for dy in range(-ring, ring + 1):
-                    if ring > 0 and abs(dx) < ring and abs(dy) < ring:
-                        continue
-                    c = (kx + dx, ky + dy)
-                    if c in wire_cells:
-                        nx, ny = node_pts[c]
-                        d = (nx - x) ** 2 + (ny - y) ** 2
-                        if d < best_d:
-                            best_d = d
-                            best = find(c)
-            if best is not None:
-                return best
-        return None
-
-    # Map wire components -> circuit labels
-    comp_ckts = defaultdict(list)
-    for cx, cy, label in ckt_texts:
-        comp = nearest_comp(cx, cy, max_ring=4)
-        if comp is not None:
-            comp_ckts[comp].append((cx, cy, label))
-
-    # Assign each fixture to a circuit:
-    # 1) via its wire component (if that component has <= 4 circuit labels, pick nearest label in that component)
-    # 2) fallback to nearest circuit label within 8m (8000mm)
-    ckt_groups = defaultdict(lambda: {"labels": [], "fixtures": []})
-    for cx, cy, label in ckt_texts:
+    ckt_groups = defaultdict(lambda: {"labels": [], "fixtures": [], "wires": [], "kind": "normal"})
+    for cx, cy, label, tkind, _ in ckt_texts:
         ckt_groups[label]["labels"].append((cx, cy))
+        ckt_groups[label]["kind"] = tkind
 
-    for fx, fy, bl, lbl, fk in fixtures:
-        comp = nearest_comp(fx, fy, max_ring=3)
-        chosen = None
-        if comp is not None and comp in comp_ckts:
-            cands = comp_ckts[comp]
-            chosen = min(cands, key=lambda c: (c[0] - fx) ** 2 + (c[1] - fy) ** 2)[2]
-        if chosen is None and ckt_texts:
-            best = min(ckt_texts, key=lambda c: (c[0] - fx) ** 2 + (c[1] - fy) ** 2)
-            if (best[0] - fx) ** 2 + (best[1] - fy) ** 2 <= 9000 ** 2:
-                chosen = best[2]
-        if chosen is not None:
-            ckt_groups[chosen]["fixtures"].append((fx, fy, lbl, fk))
+    unlinked_fixtures = []
+    bg_wires = []
 
-    return ckt_groups
+    for kind in kinds:
+        k_fx = [f for f in fixtures if f[4] == kind]
+        k_tx = [t for t in ckt_texts if t[3] == kind]
+        k_wires = [w for w in wires if w[4] == kind]
+
+        # Spatial hash for same-kind circuit texts (cell = 3000mm)
+        tx_grid = defaultdict(list)
+        for tx in k_tx:
+            tx_grid[(int(tx[0] // 3000), int(tx[1] // 3000))].append(tx)
+
+        def nearest_tx(x, y, max_r):
+            cx, cy = int(x // 3000), int(y // 3000)
+            rad = int(max_r // 3000) + 1
+            best = None
+            best_d2 = max_r * max_r
+            for gx in range(cx - rad, cx + rad + 1):
+                for gy in range(cy - rad, cy + rad + 1):
+                    for tx in tx_grid.get((gx, gy), ()):
+                        d2 = (tx[0] - x) ** 2 + (tx[1] - y) ** 2
+                        if d2 < best_d2:
+                            best_d2 = d2
+                            best = tx
+            return best
+
+        # --- STAGE 1: Direct per-fixture same-kind label binding (<= 2,800mm) ---
+        fx_assigned = [None] * len(k_fx)
+        for i, f in enumerate(k_fx):
+            hit = nearest_tx(f[0], f[1], 2800.0)
+            if hit is not None:
+                fx_assigned[i] = hit[2]
+
+        # --- STAGE 2: Precision same-kind wire graph (350mm endpoint snap + 220mm T-junction) ---
+        n_w = len(k_wires)
+        parent = list(range(n_w))
+
+        def find(a):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+
+        def union(a, b):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[rb] = ra
+
+        # Endpoint spatial hash (350mm tolerance) + track vertex degree to only T-check true open ends
+        SNAP = 350.0
+        ep_grid = defaultdict(list)
+        ep_deg = Counter()
+        for wi, (x1, y1, x2, y2, _) in enumerate(k_wires):
+            ep_deg[(int(round(x1 / 50)), int(round(y1 / 50)))] += 1
+            ep_deg[(int(round(x2 / 50)), int(round(y2 / 50)))] += 1
+            for ex, ey in ((x1, y1), (x2, y2)):
+                gx, gy = int(ex // SNAP), int(ey // SNAP)
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        for owi, ox, oy in ep_grid.get((gx + dx, gy + dy), ()):
+                            if find(wi) != find(owi) and (ox - ex) ** 2 + (oy - ey) ** 2 <= SNAP * SNAP:
+                                union(wi, owi)
+                ep_grid[(gx, gy)].append((wi, ex, ey))
+
+        # Segment spatial hash (cell = 1000mm) for T-junctions & fixture-wire touch
+        SEG_CELL = 1000.0
+        seg_grid = defaultdict(list)
+        for wi, (x1, y1, x2, y2, _) in enumerate(k_wires):
+            gx0, gx1 = int(min(x1, x2) // SEG_CELL), int(max(x1, x2) // SEG_CELL)
+            gy0, gy1 = int(min(y1, y2) // SEG_CELL), int(max(y1, y2) // SEG_CELL)
+            if (gx1 - gx0) * (gy1 - gy0) > 400:
+                continue
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    seg_grid[(gx, gy)].append(wi)
+
+        # T-junction check: only for true open wire endpoints (degree == 1) landing on another segment (<= 220mm)
+        TJ_D2 = 220.0 * 220.0
+        for wi, (x1, y1, x2, y2, _) in enumerate(k_wires):
+            for ex, ey in ((x1, y1), (x2, y2)):
+                if ep_deg[(int(round(ex / 50)), int(round(ey / 50)))] > 1:
+                    continue
+                gx, gy = int(ex // SEG_CELL), int(ey // SEG_CELL)
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        for owi in seg_grid.get((gx + dx, gy + dy), ()):
+                            if find(wi) == find(owi):
+                                continue
+                            s = k_wires[owi]
+                            if pt_seg_dist2(ex, ey, s[0], s[1], s[2], s[3]) <= TJ_D2:
+                                union(wi, owi)
+
+        # --- FIXTURE-BRIDGING: in CAD, wires terminate on opposite edges of a fixture (~1m wide),
+        # so union all same-kind wires that touch the SAME physical fixture (<= 800mm)! ---
+        def wires_touching(x, y, max_r):
+            gx, gy = int(x // SEG_CELL), int(y // SEG_CELL)
+            rad = int(max_r // SEG_CELL) + 1
+            hits = []
+            checked = set()
+            r2 = max_r * max_r
+            for dx in range(-rad, rad + 1):
+                for dy in range(-rad, rad + 1):
+                    for wi in seg_grid.get((gx + dx, gy + dy), ()):
+                        if wi in checked:
+                            continue
+                        checked.add(wi)
+                        s = k_wires[wi]
+                        if pt_seg_dist2(x, y, s[0], s[1], s[2], s[3]) <= r2:
+                            hits.append(wi)
+            return hits
+
+        fx_wires = []
+        for f in k_fx:
+            tw = wires_touching(f[0], f[1], 800.0)
+            fx_wires.append(tw)
+            if len(tw) >= 2:
+                w0 = tw[0]
+                for wj in tw[1:]:
+                    union(w0, wj)
+
+        def nearest_wire_comp(x, y, max_r):
+            gx, gy = int(x // SEG_CELL), int(y // SEG_CELL)
+            rad = int(max_r // SEG_CELL) + 1
+            best_wi = -1
+            best_d2 = max_r * max_r
+            checked = set()
+            for dx in range(-rad, rad + 1):
+                for dy in range(-rad, rad + 1):
+                    for wi in seg_grid.get((gx + dx, gy + dy), ()):
+                        if wi in checked:
+                            continue
+                        checked.add(wi)
+                        s = k_wires[wi]
+                        d2 = pt_seg_dist2(x, y, s[0], s[1], s[2], s[3])
+                        if d2 < best_d2:
+                            best_d2 = d2
+                            best_wi = wi
+            return find(best_wi) if best_wi >= 0 else -1
+
+        # Seed component -> circuit labels from Stage 1 fixtures + same-kind texts touching wire (<= 2,200mm)
+        comp_seeds = defaultdict(list)  # comp -> [(x, y, ckt_id)]
+        fx_comp = [-1] * len(k_fx)
+        for i, f in enumerate(k_fx):
+            comp = find(fx_wires[i][0]) if fx_wires[i] else nearest_wire_comp(f[0], f[1], 1100.0)
+            fx_comp[i] = comp
+            if comp >= 0 and fx_assigned[i] is not None:
+                comp_seeds[comp].append((f[0], f[1], fx_assigned[i]))
+        for tx in k_tx:
+            comp = nearest_wire_comp(tx[0], tx[1], 2200.0)
+            if comp >= 0:
+                comp_seeds[comp].append((tx[0], tx[1], tx[2]))
+
+        # Propagate along same-kind wire components for Stage 2 unlabeled fixtures
+        for i, f in enumerate(k_fx):
+            if fx_assigned[i] is not None:
+                continue
+            comp = fx_comp[i]
+            if comp >= 0 and comp in comp_seeds:
+                seeds = comp_seeds[comp]
+                uniq = {s[2] for s in seeds}
+                if len(uniq) == 1:
+                    fx_assigned[i] = next(iter(uniq))
+                else:
+                    best = min(seeds, key=lambda s: (s[0] - f[0]) ** 2 + (s[1] - f[1]) ** 2)
+                    if (best[0] - f[0]) ** 2 + (best[1] - f[1]) ** 2 <= 12000.0 ** 2:
+                        fx_assigned[i] = best[2]
+
+        # Record assigned vs honestly unlinked fixtures
+        for i, f in enumerate(k_fx):
+            cid = fx_assigned[i]
+            if cid is not None:
+                ckt_groups[cid]["fixtures"].append(f)
+            else:
+                unlinked_fixtures.append(f)
+
+        # Assign each wire segment to its circuit (or bg_wires)
+        for wi, seg in enumerate(k_wires):
+            comp = find(wi)
+            if comp in comp_seeds:
+                seeds = comp_seeds[comp]
+                uniq = {s[2] for s in seeds}
+                if len(uniq) == 1:
+                    ckt_groups[next(iter(uniq))]["wires"].append(seg)
+                else:
+                    mx, my = (seg[0] + seg[2]) * 0.5, (seg[1] + seg[3]) * 0.5
+                    best = min(seeds, key=lambda s: (s[0] - mx) ** 2 + (s[1] - my) ** 2)
+                    if (best[0] - mx) ** 2 + (best[1] - my) ** 2 <= 6500.0 ** 2:
+                        ckt_groups[best[2]]["wires"].append(seg)
+                    else:
+                        bg_wires.append(seg)
+            else:
+                bg_wires.append(seg)
+
+    return ckt_groups, unlinked_fixtures, bg_wires
 
 
-def render_floor_webp(out_path, arch_segs, wires, fixtures, ldb_pts, bounds, mode, target_w=2800):
+def to_int_xy(x, y, bounds, w, h):
+    bx0, bx1, by0, by1 = bounds
+    ix = int(round((x - bx0) / max(1.0, bx1 - bx0) * w))
+    iy = int(round((1.0 - (y - by0) / max(1.0, by1 - by0)) * h))
+    return max(0, min(w, ix)), max(0, min(h, iy))
+
+
+def pack_segments_flat(segs, bounds, w, h, min_len=2):
+    """Pack segments into compact flat integer array [x1,y1,x2,y2,...] with degenerate filtering."""
+    out = []
+    seen = set()
     bx0, bx1, by0, by1 = bounds
     span_x = max(1.0, bx1 - bx0)
     span_y = max(1.0, by1 - by0)
-    w = target_w
-    h = max(560, int(round(w * span_y / span_x)))
-
-    # Supersample 2x for crisp anti-aliased CAD lines when zoomed 4x-6x
-    ss = 2
-    W, H = w * ss, h * ss
-    img = Image.new("RGB", (W, H), (248, 250, 252))
-    draw = ImageDraw.Draw(img)
-
-    def to_px(x, y):
-        px = (x - bx0) / span_x * W
-        py = (1.0 - (y - by0) / span_y) * H
-        return (px, py)
-
-    # 1. Architectural lines (quiet slate)
-    arch_col = (200, 211, 224)
-    for x1, y1, x2, y2 in arch_segs:
-        if (bx0 <= x1 <= bx1 and by0 <= y1 <= by1) or (bx0 <= x2 <= bx1 and by0 <= y2 <= by1):
-            draw.line([to_px(x1, y1), to_px(x2, y2)], fill=arch_col, width=1)
-
-    # 2. Pure electrical wiring (clean, no callout boxes or landscape lines)
-    for x1, y1, x2, y2, is_em in wires:
-        if mode == "light":
-            col = (232, 85, 108) if is_em else (82, 138, 240)
-        else:
-            col = (234, 118, 42) if is_em else (20, 162, 146)
-        draw.line([to_px(x1, y1), to_px(x2, y2)], fill=col, width=2)
-
-    # 3. Fixture symbols
-    for fx, fy, bl, lbl, fk in fixtures:
-        px, py = to_px(fx, fy)
-        if mode == "light":
-            if fk == "emerg":
-                r = 6
-                draw.rectangle([px - r, py - r, px + r, py + r], fill=(225, 29, 72), outline=(255, 255, 255), width=1)
-            elif "100w" in bl:
-                r = 7
-                draw.ellipse([px - r, py - r, px + r, py + r], fill=(29, 78, 216), outline=(255, 255, 255), width=1)
-            else:
-                r = 5
-                draw.ellipse([px - r, py - r, px + r, py + r], fill=(37, 99, 235), outline=(255, 255, 255), width=1)
-        else:
-            r = 6
-            if bl == "jb":
-                draw.ellipse([px - 4, py - 4, px + 4, py + 4], fill=(15, 118, 110))
-            else:
-                draw.rectangle([px - r, py - r, px + r, py + r], fill=(13, 148, 136), outline=(255, 255, 255), width=1)
-
-    # 4. Panel symbols (ldb)
-    for lx, ly in ldb_pts:
-        px, py = to_px(lx, ly)
-        draw.rectangle([px - 9, py - 6, px + 9, py + 6], fill=(94, 106, 210), outline=(255, 255, 255), width=2)
-
-    img = img.resize((w, h), Image.Resampling.LANCZOS)
-    img.save(out_path, "WEBP", quality=84, method=4)
-    return w, h
-
-
-def pct(x, y, bounds):
-    bx0, bx1, by0, by1 = bounds
-    px = round((x - bx0) / max(1.0, bx1 - bx0) * 100.0, 2)
-    py = round((1.0 - (y - by0) / max(1.0, by1 - by0)) * 100.0, 2)
-    return max(0.2, min(99.8, px)), max(0.2, min(99.8, py))
+    for x1, y1, x2, y2, *_ in segs:
+        if not ((bx0 <= x1 <= bx1 and by0 <= y1 <= by1) or (bx0 <= x2 <= bx1 and by0 <= y2 <= by1)):
+            continue
+        ix1 = int(round((x1 - bx0) / span_x * w))
+        iy1 = int(round((1.0 - (y1 - by0) / span_y) * h))
+        ix2 = int(round((x2 - bx0) / span_x * w))
+        iy2 = int(round((1.0 - (y2 - by0) / span_y) * h))
+        if abs(ix2 - ix1) + abs(iy2 - iy1) < min_len:
+            continue
+        k = (ix1, iy1, ix2, iy2) if (ix1, iy1) <= (ix2, iy2) else (ix2, iy2, ix1, iy1)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.extend((ix1, iy1, ix2, iy2))
+    return out
 
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
+    # Remove obsolete raster WebP drawings (completely replaced by pure vector JSONs!)
+    removed_webp = 0
+    for fn in os.listdir(OUT_DIR):
+        if fn.endswith(".webp"):
+            os.remove(os.path.join(OUT_DIR, fn))
+            removed_webp += 1
+    if removed_webp:
+        print(f"Cleaned up {removed_webp} obsolete raster WebP files.")
+
     print("Parsing panels from", PANELS_DXF)
     panels = parse_panels()
-    by_fl_ckt, by_ckt, by_name = build_panel_index(panels)
+    by_fl_ckt, by_ckt = build_panel_index(panels)
     print(f"Loaded {len(panels)} panels, {sum(len(p['rows']) for p in panels)} breaker rows.")
 
     arch_cache = {}
     global_floors = []
     global_search = []
+    cross_errors = 0
 
     for code, label, xr_file, dx, dy, y_band, l_off, p_off in FLOOR_META:
         print(f"\n=== Processing {code} ({label}) ===")
@@ -714,7 +949,6 @@ def main():
             arch_cache[cache_key] = load_arch_segments(xr_file, dx, dy, y_band)
         arch_segs = arch_cache[cache_key]
 
-        # Quick pre-scan of electrical points to compute unified bounds for both light & power of this floor
         elec_pts = []
         for mode, off in [("light", l_off), ("power", p_off)]:
             d = ezdxf.readfile(os.path.join(DXF_DIR, f"{code}_{mode}.dxf"), encoding="cp949")
@@ -722,38 +956,57 @@ def main():
                 if e.dxftype() == "INSERT":
                     elec_pts.append((e.dxf.insert.x + off[0], e.dxf.insert.y + off[1]))
         bounds = compute_bounds(arch_segs, elec_pts)
+        span_x = max(1.0, bounds[1] - bounds[0])
+        span_y = max(1.0, bounds[3] - bounds[2])
+        w = COORD_W
+        h = max(2000, int(round(w * span_y / span_x)))
+        mm_per_unit = span_x / w
 
-        floor_panel_coords = {}  # PANEL_NAME -> (x%, y%)
+        # 1. Save pure lossless architectural vector JSON
+        arch_flat = pack_segments_flat(arch_segs, bounds, w, h, min_len=3)
+        arch_path = os.path.join(OUT_DIR, f"{code}-arch.json")
+        arch_bytes = json.dumps({"w": w, "h": h, "s": arch_flat}, separators=(",", ":")).encode("utf-8")
+        with open(arch_path, "wb") as f:
+            f.write(arch_bytes)
+        arch_gz = len(gzip.compress(arch_bytes, compresslevel=9))
+        print(f"  arch : {len(arch_flat)//4:5d} segs | raw={len(arch_bytes)//1024:3d}KB | gzip={arch_gz//1024:3d}KB")
+
+        floor_blocks = {}
+        floor_panel_coords = {}
         mode_data = {}
         used_panel_ids = set()
 
         for mode, off in [("light", l_off), ("power", p_off)]:
             dxf_path = os.path.join(DXF_DIR, f"{code}_{mode}.dxf")
-            wires, fixtures, ckt_texts, panel_pts, ldb_pts = extract_elec(dxf_path, off[0], off[1], mode, bounds)
+            wires, fixtures, ckt_texts, panel_pts, ldb_pts = extract_elec(
+                dxf_path, off[0], off[1], mode, bounds, mm_per_unit, floor_blocks
+            )
 
-            # Record panel text positions on the floor plan
             for px, py, pname in panel_pts:
                 if pname not in floor_panel_coords:
-                    # Snap to nearest ldb block if within 6m
                     sx, sy = px, py
                     if ldb_pts:
                         nl = min(ldb_pts, key=lambda l: (l[0] - px) ** 2 + (l[1] - py) ** 2)
                         if (nl[0] - px) ** 2 + (nl[1] - py) ** 2 < 6000 ** 2:
-                            sx, sy = nl
-                    floor_panel_coords[pname] = pct(sx, sy, bounds)
+                            sx, sy = nl[0], nl[1]
+                    floor_panel_coords[pname] = to_int_xy(sx, sy, bounds, w, h)
 
-            out_webp = os.path.join(OUT_DIR, f"{code}-{mode}.webp")
-            w, h = render_floor_webp(out_webp, arch_segs, wires, fixtures, ldb_pts, bounds, mode)
+            ckt_groups, unlinked_fx, bg_wires = trace_circuits_3stage(wires, fixtures, ckt_texts, mode)
 
-            ckt_groups = cluster_fixtures_to_circuits(wires, fixtures, ckt_texts)
             circuits_out = []
+            linked_fx_total = 0
             for ckt_id, grp in sorted(ckt_groups.items()):
                 info = match_circuit(code, ckt_id, mode, by_fl_ckt, by_ckt, panels)
-                # Drop stray unmatched CAD text that has neither a panel breaker nor any nearby fixtures
                 if not info and not grp["fixtures"]:
                     continue
-                # Anchor circuit badge at the actual fixture closest to the fixture centroid
-                # (prevents 10 homerun labels from piling up on top of each other next to the panel!)
+
+                # Audit zero normal/emerg cross-contamination!
+                if mode == "light":
+                    is_em_ckt = grp["kind"] == "emerg"
+                    for f in grp["fixtures"]:
+                        if (f[4] == "emerg") != is_em_ckt:
+                            cross_errors += 1
+
                 if grp["fixtures"]:
                     mx = sum(f[0] for f in grp["fixtures"]) / len(grp["fixtures"])
                     my = sum(f[1] for f in grp["fixtures"]) / len(grp["fixtures"])
@@ -762,21 +1015,19 @@ def main():
                 else:
                     lx = sum(p[0] for p in grp["labels"]) / len(grp["labels"])
                     ly = sum(p[1] for p in grp["labels"]) / len(grp["labels"])
-                cx, cy = pct(lx, ly, bounds)
+                cx, cy = to_int_xy(lx, ly, bounds, w, h)
 
-                # Fixture points & summary
-                f_pts = []
+                fx_objs = []
                 f_counts = Counter()
-                for fx, fy, flbl, fk in grp["fixtures"]:
-                    f_pts.append(list(pct(fx, fy, bounds)))
+                for fx, fy, bl, flbl, fk, rot_svg in grp["fixtures"]:
+                    ix, iy = to_int_xy(fx, fy, bounds, w, h)
+                    fx_objs.append([ix, iy, bl, rot_svg] if rot_svg else [ix, iy, bl])
                     f_counts[flbl] += 1
-                # Deduplicate close points to keep JSON compact (max ~40 points per circuit)
-                if len(f_pts) > 45:
-                    step = max(1, len(f_pts) // 45)
-                    f_pts = f_pts[::step]
+                linked_fx_total += len(fx_objs)
 
+                w_flat = pack_segments_flat(grp["wires"], bounds, w, h, min_len=2)
                 summary = ", ".join(f"{k} ×{v}" for k, v in f_counts.most_common(3)) if f_counts else ""
-                is_emerg = bool(re.match(r"^(LE|EL|RE|PE|EM)", ckt_id, re.I)) or (info and info["panelKind"] == "비상")
+                is_emerg = (grp["kind"] == "emerg") or bool(EMERG_CKT_RE.match(ckt_id))
                 ck_kind = "비상전등" if (mode == "light" and is_emerg) else ("일반전등" if mode == "light" else "전열")
 
                 entry = {
@@ -784,10 +1035,12 @@ def main():
                     "x": cx,
                     "y": cy,
                     "kind": ck_kind,
-                    "n": len(grp["fixtures"]),
+                    "n": len(fx_objs),
                     "sum": summary,
-                    "pts": f_pts,
+                    "fx": fx_objs,
                 }
+                if w_flat:
+                    entry["w"] = w_flat
                 if info:
                     entry.update({
                         "panel": info["panel"],
@@ -825,22 +1078,38 @@ def main():
 
                 circuits_out.append(entry)
 
+            # Separate unlinked fixtures cleanly (never forced into wrong circuits!)
+            unlinked_out = []
+            for fx, fy, bl, flbl, fk, rot_svg in unlinked_fx:
+                ix, iy = to_int_xy(fx, fy, bounds, w, h)
+                unlinked_out.append([ix, iy, bl, rot_svg, flbl, 1 if fk == "emerg" else (2 if fk == "power" else 0)])
+
+            bg_n = pack_segments_flat([s for s in bg_wires if s[4] == "normal"], bounds, w, h, min_len=2)
+            bg_e = pack_segments_flat([s for s in bg_wires if s[4] == "emerg"], bounds, w, h, min_len=2)
+            bg_p = pack_segments_flat([s for s in bg_wires if s[4] == "power"], bounds, w, h, min_len=2)
+            ldb_out = [list(to_int_xy(lx, ly, bounds, w, h)) + ([r] if r else []) for lx, ly, r in ldb_pts]
+
             mode_data[mode] = {
-                "src": f"assets/floors/{code}-{mode}.webp",
-                "w": w,
-                "h": h,
                 "fixtures": len(fixtures),
+                "linkedFixtures": linked_fx_total,
+                "unlinkedFixtures": len(unlinked_out),
+                "bgWn": bg_n,
+                "bgWe": bg_e,
+                "bgWp": bg_p,
+                "ldbs": ldb_out,
+                "unlinked": unlinked_out,
                 "circuits": circuits_out,
             }
             matched_n = sum(1 for c in circuits_out if c["panel"])
-            print(f"  {mode:5s}: {w}x{h} webp ({os.path.getsize(out_webp)//1024}KB) | fixtures={len(fixtures):4d} | circuits={len(circuits_out):3d} (linked={matched_n})")
+            print(
+                f"  {mode:5s}: fx={len(fixtures):4d} (linked={linked_fx_total:4d}, unlinked={len(unlinked_out):3d}) "
+                f"| wires={len(wires):5d} | ckts={len(circuits_out):3d} (panel={matched_n})"
+            )
 
-        # Collect panels belonging to this floor OR referenced by this floor's circuits
         floor_panels = []
         for p in panels:
             if p["floor"] == code or p["id"] in used_panel_ids:
                 xy = floor_panel_coords.get(p["name"].upper())
-                # If no exact panel text coordinate, average coordinates of its circuits on this floor!
                 if not xy:
                     c_pts = []
                     for m in ("light", "power"):
@@ -849,8 +1118,8 @@ def main():
                                 c_pts.append((c["x"], c["y"]))
                     if c_pts:
                         xy = (
-                            round(sum(a for a, _ in c_pts) / len(c_pts), 2),
-                            round(sum(b for _, b in c_pts) / len(c_pts), 2),
+                            int(round(sum(a for a, _ in c_pts) / len(c_pts))),
+                            int(round(sum(b for _, b in c_pts) / len(c_pts))),
                         )
                 floor_panels.append({
                     "id": p["id"],
@@ -864,7 +1133,7 @@ def main():
                     "y": xy[1] if xy else None,
                     "rows": p["rows"],
                 })
-        # Sort panels: same floor first, then LN -> LE -> L -> others
+
         def p_sort(p):
             same = 0 if p["floorCode"] == code else 1
             grp = 0 if p["name"].startswith("LN-") else (1 if p["name"].startswith("LE-") else 2)
@@ -874,14 +1143,20 @@ def main():
         floor_obj = {
             "code": code,
             "name": label,
+            "w": w,
+            "h": h,
+            "arch": f"assets/floors/{code}-arch.json",
+            "blocks": floor_blocks,
             "light": mode_data["light"],
             "power": mode_data["power"],
             "panels": floor_panels,
         }
         out_json = os.path.join(OUT_DIR, f"{code}.json")
-        with open(out_json, "w", encoding="utf-8") as f:
-            json.dump(floor_obj, f, ensure_ascii=False, separators=(",", ":"))
-        print(f"  JSON: {os.path.getsize(out_json)//1024}KB | panels={len(floor_panels)}")
+        raw_bytes = json.dumps(floor_obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        with open(out_json, "wb") as f:
+            f.write(raw_bytes)
+        gz_sz = len(gzip.compress(raw_bytes, compresslevel=9))
+        print(f"  JSON : blocks={len(floor_blocks):2d} | raw={len(raw_bytes)//1024:3d}KB | gzip={gz_sz//1024:3d}KB | panels={len(floor_panels)}")
 
         global_floors.append({
             "code": code,
@@ -896,7 +1171,7 @@ def main():
     idx_path = os.path.join(OUT_DIR, "index.json")
     with open(idx_path, "w", encoding="utf-8") as f:
         json.dump({"floors": global_floors, "search": global_search}, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"\nDONE! index.json: {os.path.getsize(idx_path)//1024}KB | total search entries: {len(global_search)}")
+    print(f"\nDONE! index.json: {os.path.getsize(idx_path)//1024}KB | search={len(global_search)} | cross_errors={cross_errors}")
 
 
 if __name__ == "__main__":

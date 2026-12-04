@@ -1,0 +1,1201 @@
+// High-performance 60fps Retina Canvas2D CAD Floorplan Renderer for 전등·전열 도면.
+// Renders lossless AutoCAD architectural vectors, real CAD block geometries, per-circuit
+// vector wiring, unlinked fixture separation, CAD layer toggles, decoder-style soft highlights,
+// spatial-hash object picking, collision-free progressive labels, and smooth 100%~1200% zoom/pan.
+
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 12;
+
+function isDarkTheme() {
+  const dt = document.documentElement.getAttribute("data-theme");
+  if (dt === "dark") return true;
+  if (dt === "light") return false;
+  return matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+function getPalette(dark) {
+  if (dark) {
+    return {
+      bg: "#081326",
+      arch: "rgba(148, 197, 255, 0.24)",
+      wireN: "rgba(96, 165, 250, 0.52)",
+      wireE: "rgba(251, 113, 133, 0.56)",
+      wireP: "rgba(45, 212, 191, 0.54)",
+      wireBg: "rgba(148, 163, 184, 0.26)",
+      fxN: "#60a5fa",
+      fxNFill: "rgba(59, 130, 246, 0.28)",
+      fxE: "#fb7185",
+      fxEFill: "rgba(244, 63, 94, 0.3)",
+      fxP: "#2dd4bf",
+      fxPFill: "rgba(20, 184, 166, 0.28)",
+      unlinked: "rgba(148, 163, 184, 0.65)",
+      unlinkedFill: "rgba(148, 163, 184, 0.14)",
+      ldb: "#818cf8",
+      ldbFill: "rgba(99, 102, 241, 0.35)",
+      hiSky: "#38bdf8",
+      hiSkyFill: "rgba(56, 189, 248, 0.12)",
+      hiSkyZone: "rgba(56, 189, 248, 0.08)",
+      hiGreen: "#34d399",
+      hiGreenFill: "rgba(16, 185, 129, 0.92)",
+      badgeBgN: "rgba(15, 28, 52, 0.88)",
+      badgeBdN: "rgba(96, 165, 250, 0.65)",
+      badgeTxN: "#bfdbfe",
+      badgeBgE: "rgba(45, 15, 28, 0.88)",
+      badgeBdE: "rgba(251, 113, 133, 0.7)",
+      badgeTxE: "#fecdd3",
+      badgeBgP: "rgba(10, 36, 38, 0.88)",
+      badgeBdP: "rgba(45, 212, 191, 0.68)",
+      badgeTxP: "#99f6e4",
+      panelBg: "rgba(20, 26, 54, 0.94)",
+      panelBd: "rgba(129, 140, 248, 0.82)",
+      panelTx: "#e0e7ff",
+      panelBdE: "rgba(251, 113, 133, 0.85)",
+      panelTxE: "#fecdd3",
+      selBg: "rgba(7, 19, 38, 0.96)",
+      selTx: "#f0f9ff",
+    };
+  }
+  return {
+    bg: "#f8fafc",
+    arch: "#bccad9",
+    wireN: "rgba(37, 99, 235, 0.44)",
+    wireE: "rgba(225, 29, 72, 0.48)",
+    wireP: "rgba(13, 148, 136, 0.5)",
+    wireBg: "rgba(148, 163, 184, 0.32)",
+    fxN: "#2563eb",
+    fxNFill: "rgba(59, 130, 246, 0.22)",
+    fxE: "#e11d48",
+    fxEFill: "rgba(244, 63, 94, 0.22)",
+    fxP: "#0d9488",
+    fxPFill: "rgba(20, 184, 166, 0.22)",
+    unlinked: "#64748b",
+    unlinkedFill: "rgba(148, 163, 184, 0.16)",
+    ldb: "#4f5bd5",
+    ldbFill: "rgba(94, 106, 210, 0.28)",
+    hiSky: "#0284c7",
+    hiSkyFill: "rgba(56, 189, 248, 0.22)",
+    hiSkyZone: "rgba(56, 189, 248, 0.065)",
+    hiGreen: "#10b981",
+    hiGreenFill: "rgba(16, 185, 129, 0.92)",
+    badgeBgN: "rgba(239, 246, 255, 0.92)",
+    badgeBdN: "rgba(37, 99, 235, 0.55)",
+    badgeTxN: "#1d4ed8",
+    badgeBgE: "rgba(255, 241, 242, 0.92)",
+    badgeBdE: "rgba(225, 29, 72, 0.58)",
+    badgeTxE: "#be123c",
+    badgeBgP: "rgba(240, 253, 250, 0.92)",
+    badgeBdP: "rgba(13, 148, 136, 0.58)",
+    badgeTxP: "#0f766e",
+    panelBg: "rgba(255, 255, 255, 0.95)",
+    panelBd: "rgba(79, 91, 213, 0.8)",
+    panelTx: "#3730a3",
+    panelBdE: "rgba(225, 29, 72, 0.82)",
+    panelTxE: "#be123c",
+    selBg: "rgba(15, 23, 42, 0.92)",
+    selTx: "#f8fafc",
+  };
+}
+
+function buildSegPath(flat) {
+  if (!flat || !flat.length) return null;
+  const p = new Path2D();
+  for (let i = 0; i < flat.length; i += 4) {
+    p.moveTo(flat[i], flat[i + 1]);
+    p.lineTo(flat[i + 2], flat[i + 3]);
+  }
+  return p;
+}
+
+function buildBlockPath(b) {
+  if (!b) return null;
+  const p = new Path2D();
+  const lines = b.l;
+  if (lines) {
+    for (let i = 0; i < lines.length; i += 4) {
+      p.moveTo(lines[i], lines[i + 1]);
+      p.lineTo(lines[i + 2], lines[i + 3]);
+    }
+  }
+  const circs = b.c;
+  if (circs) {
+    for (let i = 0; i < circs.length; i += 3) {
+      p.moveTo(circs[i] + circs[i + 2], circs[i + 1]);
+      p.arc(circs[i], circs[i + 1], circs[i + 2], 0, Math.PI * 2);
+    }
+  }
+  return p;
+}
+
+function ptSegDist2(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const l2 = dx * dx + dy * dy;
+  if (l2 < 1e-4) return (px - x1) ** 2 + (py - y1) ** 2;
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+  const qx = x1 + t * dx;
+  const qy = y1 + t * dy;
+  return (px - qx) ** 2 + (py - qy) ** 2;
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+export class CadFloorCanvas {
+  constructor(stageEl, tooltipEl, callbacks = {}) {
+    this.stage = stageEl;
+    this.tooltip = tooltipEl;
+    this.cb = callbacks;
+
+    this.canvas = document.createElement("canvas");
+    this.canvas.className = "ef-cad-canvas";
+    this.stage.prepend(this.canvas);
+    this.ctx = this.canvas.getContext("2d");
+
+    this.viewW = 0;
+    this.viewH = 0;
+    this.dpr = 1;
+
+    this.worldW = 10000;
+    this.worldH = 2640;
+    this.fitScale = 0.1;
+    this.scale = 0.1;
+    this.offsetX = 0;
+    this.offsetY = 0;
+
+    // Loaded floor + mode state
+    this.floor = null;
+    this.mode = "light";
+    this.archPath = null;
+    this.blockPaths = new Map();
+    this.blockMeta = {};
+    this.bgWires = { n: null, e: null, p: null };
+    this.cktWirePaths = new Map();
+    this.cktById = new Map();
+    this.panelById = new Map();
+    this.fxGrid = new Map();
+    this.unlinkedGrid = new Map();
+    this.visibleLabels = []; // [{type, id, ckt|panel, x, y, w, h}]
+
+    // CAD Layer visibility toggles
+    this.layers = { arch: true, wires: true, fixtures: true, labels: true, unlinked: true };
+
+    // Selection & hover
+    this.selectedCktId = null;
+    this.selectedPanelId = null;
+    this.panelFocus = false;
+    this.selectedUnlinked = null; // [x, y, bl, rot, lbl, kcode]
+    this.hovered = null; // { type: 'ckt'|'panel'|'unlinked', id, obj, fx? }
+
+    // Animation (only runs when a circuit or panel is actively selected!)
+    this._pulsePhase = 0;
+    this._animRaf = 0;
+    this._renderRaf = 0;
+    this._lastViewKey = "";
+    this._reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Input state
+    this._drag = null;
+    this._draggedAt = 0;
+    this._pinch = null;
+    this._pinchEnded = 0;
+    this._touchPan = null;
+
+    this._bindEvents();
+    this._resize(true);
+  }
+
+  _bindEvents() {
+    this._ro = new ResizeObserver(() => this._resize(false));
+    this._ro.observe(this.stage);
+
+    this._mo = new MutationObserver(() => this.requestRender());
+    this._mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+    // PC: Mouse wheel / trackpad zoom anchored at cursor
+    this.canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const r = this.canvas.getBoundingClientRect();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 800 : 1;
+      const dy = Math.max(-300, Math.min(300, e.deltaY * unit));
+      const factor = Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0022));
+      this.zoomAt(e.clientX - r.left, e.clientY - r.top, factor);
+    }, { passive: false });
+
+    // PC: 2D mouse drag-to-pan + hover hit-testing
+    this.canvas.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      this._drag = {
+        id: e.pointerId,
+        x0: e.clientX, y0: e.clientY,
+        ox0: this.offsetX, oy0: this.offsetY,
+        moved: false,
+      };
+    });
+
+    this.canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const r = this.canvas.getBoundingClientRect();
+      const sx = e.clientX - r.left;
+      const sy = e.clientY - r.top;
+
+      if (this._drag && e.pointerId === this._drag.id) {
+        const dx = e.clientX - this._drag.x0;
+        const dy = e.clientY - this._drag.y0;
+        if (!this._drag.moved && Math.hypot(dx, dy) > 4) {
+          this._drag.moved = true;
+          this.canvas.setPointerCapture(e.pointerId);
+          this.stage.classList.add("is-panning");
+          this._hideTooltip();
+        }
+        if (this._drag.moved) {
+          this.offsetX = this._drag.ox0 + dx;
+          this.offsetY = this._drag.oy0 + dy;
+          this._clampOffset();
+          this.requestRender();
+        }
+        return;
+      }
+
+      this._updateHover(sx, sy);
+    });
+
+    const endMouseDrag = (e) => {
+      if (!this._drag || e.pointerId !== this._drag.id) return;
+      if (this._drag.moved) {
+        this._draggedAt = Date.now();
+        this.stage.classList.remove("is-panning");
+        try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* ok */ }
+      }
+      this._drag = null;
+    };
+    this.canvas.addEventListener("pointerup", endMouseDrag);
+    this.canvas.addEventListener("pointercancel", endMouseDrag);
+    this.canvas.addEventListener("pointerleave", () => {
+      if (this.hovered) {
+        this.hovered = null;
+        this.requestRender();
+      }
+      this._hideTooltip();
+    });
+
+    // Click: object picking
+    this.canvas.addEventListener("click", (e) => {
+      if (Date.now() - this._draggedAt < 250 || Date.now() - this._pinchEnded < 320) return;
+      const r = this.canvas.getBoundingClientRect();
+      this._handleTap(e.clientX - r.left, e.clientY - r.top);
+    });
+
+    // Double-click: toggle 100% <-> 320% zoom anchored at pointer
+    this.canvas.addEventListener("dblclick", (e) => {
+      const r = this.canvas.getBoundingClientRect();
+      const sx = e.clientX - r.left;
+      const sy = e.clientY - r.top;
+      const targetZoom = this.getZoomFactor() < 2.2 ? 3.2 : 1;
+      this.setZoomFactor(targetZoom, sx, sy);
+    });
+
+    // Mobile: 1-finger 2D pan + 2-finger pinch zoom anchored between fingers
+    const touchMid = (e) => {
+      const [a, b] = e.touches;
+      const r = this.canvas.getBoundingClientRect();
+      return {
+        d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+        x: (a.clientX + b.clientX) / 2 - r.left,
+        y: (a.clientY + b.clientY) / 2 - r.top,
+      };
+    };
+
+    this.canvas.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        this._touchPan = null;
+        const m = touchMid(e);
+        this._pinch = {
+          d0: m.d,
+          s0: this.scale,
+          wx: (m.x - this.offsetX) / this.scale,
+          wy: (m.y - this.offsetY) / this.scale,
+        };
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        this._touchPan = {
+          x0: t.clientX, y0: t.clientY,
+          ox0: this.offsetX, oy0: this.offsetY,
+          moved: false,
+        };
+      }
+    }, { passive: true });
+
+    this.canvas.addEventListener("touchmove", (e) => {
+      if (this._pinch && e.touches.length === 2) {
+        e.preventDefault();
+        const m = touchMid(e);
+        const minS = this.fitScale * MIN_ZOOM;
+        const maxS = this.fitScale * MAX_ZOOM;
+        const nextS = Math.max(minS, Math.min(maxS, this._pinch.s0 * (m.d / this._pinch.d0)));
+        this.scale = nextS;
+        this.offsetX = m.x - this._pinch.wx * nextS;
+        this.offsetY = m.y - this._pinch.wy * nextS;
+        this._clampOffset();
+        this.requestRender();
+        this._notifyView();
+      } else if (this._touchPan && e.touches.length === 1 && this.getZoomFactor() > 1.02) {
+        const t = e.touches[0];
+        const dx = t.clientX - this._touchPan.x0;
+        const dy = t.clientY - this._touchPan.y0;
+        if (!this._touchPan.moved && Math.hypot(dx, dy) > 6) this._touchPan.moved = true;
+        if (this._touchPan.moved) {
+          e.preventDefault();
+          this.offsetX = this._touchPan.ox0 + dx;
+          this.offsetY = this._touchPan.oy0 + dy;
+          this._clampOffset();
+          this.requestRender();
+        }
+      }
+    }, { passive: false });
+
+    const endTouch = (e) => {
+      if (this._pinch && e.touches.length < 2) {
+        this._pinch = null;
+        this._pinchEnded = Date.now();
+      }
+      if (this._touchPan && e.touches.length === 0) {
+        if (this._touchPan.moved) this._draggedAt = Date.now();
+        this._touchPan = null;
+      }
+    };
+    this.canvas.addEventListener("touchend", endTouch);
+    this.canvas.addEventListener("touchcancel", endTouch);
+    this.canvas.addEventListener("gesturestart", (e) => e.preventDefault());
+  }
+
+  _resize(refit) {
+    const pw = this.stage.clientWidth;
+    const ph = this.stage.clientHeight;
+    if (pw <= 0 || ph <= 0) return;
+    const prevFit = this.fitScale;
+    const prevZoom = prevFit > 0 ? this.scale / prevFit : 1;
+    const cx = this.viewW > 0 ? (this.viewW / 2 - this.offsetX) / this.scale : this.worldW / 2;
+    const cy = this.viewH > 0 ? (this.viewH / 2 - this.offsetY) / this.scale : this.worldH / 2;
+
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const nextW = Math.round(pw * this.dpr);
+    const nextH = Math.round(ph * this.dpr);
+    const sizeChanged = nextW !== this.canvas.width || nextH !== this.canvas.height;
+    this.viewW = pw;
+    this.viewH = ph;
+    if (sizeChanged) {
+      this.canvas.width = nextW;
+      this.canvas.height = nextH;
+    }
+    this._computeFitScale();
+
+    if (refit || prevFit <= 0) {
+      this.fitToScreen(false);
+    } else {
+      this.scale = Math.max(this.fitScale * MIN_ZOOM, Math.min(this.fitScale * MAX_ZOOM, this.fitScale * prevZoom));
+      this.offsetX = pw / 2 - cx * this.scale;
+      this.offsetY = ph / 2 - cy * this.scale;
+      this._clampOffset();
+      this.render();
+    }
+  }
+
+  _computeFitScale() {
+    const pad = 14;
+    const w = Math.max(100, this.viewW - pad * 2);
+    const h = Math.max(100, this.viewH - pad * 2);
+    this.fitScale = Math.min(w / this.worldW, h / this.worldH);
+  }
+
+  _clampOffset() {
+    const dw = this.worldW * this.scale;
+    const dh = this.worldH * this.scale;
+    const pad = 28;
+    if (dw <= this.viewW) {
+      this.offsetX = (this.viewW - dw) / 2;
+    } else {
+      this.offsetX = Math.min(pad, Math.max(this.viewW - dw - pad, this.offsetX));
+    }
+    if (dh <= this.viewH) {
+      this.offsetY = (this.viewH - dh) / 2;
+    } else {
+      this.offsetY = Math.min(pad, Math.max(this.viewH - dh - pad, this.offsetY));
+    }
+  }
+
+  setArchData(archData) {
+    if (!archData) {
+      this.archPath = null;
+      return;
+    }
+    this.worldW = archData.w || 10000;
+    this.worldH = archData.h || 2640;
+    this.archPath = buildSegPath(archData.s);
+    this._computeFitScale();
+    this.requestRender();
+  }
+
+  setFloorMode(floorData, mode, { refit = true } = {}) {
+    this.floor = floorData;
+    this.mode = mode;
+    this.worldW = floorData.w || 10000;
+    this.worldH = floorData.h || 2640;
+    this._computeFitScale();
+
+    // Compile real AutoCAD block paths once per floor
+    this.blockPaths.clear();
+    this.blockMeta = floorData.blocks || {};
+    for (const [k, b] of Object.entries(this.blockMeta)) {
+      const p = buildBlockPath(b);
+      if (p) this.blockPaths.set(k, p);
+    }
+
+    const md = floorData[mode];
+    this.bgWires = {
+      n: buildSegPath(md.bgWn),
+      e: buildSegPath(md.bgWe),
+      p: buildSegPath(md.bgWp),
+    };
+
+    this.cktWirePaths.clear();
+    this.cktById.clear();
+    this.fxGrid.clear();
+    this.unlinkedGrid.clear();
+
+    const CELL = 250; // Spatial hash cell in 0..10000 world units
+    const addToGrid = (grid, x, y, item) => {
+      const k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+      let arr = grid.get(k);
+      if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(item);
+    };
+
+    for (const c of md.circuits) {
+      this.cktById.set(c.id, c);
+      if (c.w && c.w.length) {
+        const p = buildSegPath(c.w);
+        if (p) this.cktWirePaths.set(c.id, p);
+      }
+      for (const fx of c.fx || []) {
+        addToGrid(this.fxGrid, fx[0], fx[1], { ckt: c, fx });
+      }
+    }
+
+    for (const u of md.unlinked || []) {
+      addToGrid(this.unlinkedGrid, u[0], u[1], u);
+    }
+
+    this.panelById.clear();
+    for (const p of floorData.panels || []) {
+      this.panelById.set(p.id, p);
+    }
+
+    this.selectedCktId = null;
+    this.selectedPanelId = null;
+    this.panelFocus = false;
+    this.selectedUnlinked = null;
+    this.hovered = null;
+    this._stopPulse();
+
+    if (refit) this.fitToScreen(false);
+    else this.requestRender();
+    this._notifyView();
+  }
+
+  setLayer(name, visible) {
+    this.layers[name] = Boolean(visible);
+    this.requestRender();
+    this._notifyView();
+  }
+
+  setSelection({ cktId = null, panelId = null, panelFocus = false, unlinked = null } = {}) {
+    this.selectedCktId = cktId;
+    this.selectedPanelId = panelId;
+    this.panelFocus = panelFocus;
+    this.selectedUnlinked = unlinked;
+    if ((cktId || (panelFocus && panelId) || unlinked) && !this._reducedMotion) {
+      this._startPulse();
+    } else {
+      this._stopPulse();
+    }
+    this.requestRender();
+  }
+
+  getZoomFactor() {
+    return this.fitScale > 0 ? this.scale / this.fitScale : 1;
+  }
+
+  fitToScreen(notify = true) {
+    this._computeFitScale();
+    this.scale = this.fitScale;
+    this.offsetX = (this.viewW - this.worldW * this.scale) / 2;
+    this.offsetY = (this.viewH - this.worldH * this.scale) / 2;
+    this.render();
+    if (notify) this._notifyView();
+  }
+
+  zoomAt(sx, sy, factor) {
+    const minS = this.fitScale * MIN_ZOOM;
+    const maxS = this.fitScale * MAX_ZOOM;
+    const nextS = Math.max(minS, Math.min(maxS, this.scale * factor));
+    const wx = (sx - this.offsetX) / this.scale;
+    const wy = (sy - this.offsetY) / this.scale;
+    this.scale = nextS;
+    this.offsetX = sx - wx * nextS;
+    this.offsetY = sy - wy * nextS;
+    this._clampOffset();
+    this.requestRender();
+    this._notifyView();
+  }
+
+  setZoomFactor(z, sx = this.viewW / 2, sy = this.viewH / 2) {
+    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+    this.zoomAt(sx, sy, (this.fitScale * clamped) / this.scale);
+  }
+
+  focusPoint(wx, wy, { minZoom = 3.0 } = {}) {
+    if (this.viewW <= 0 || this.viewH <= 0) return;
+    if (minZoom && this.getZoomFactor() < minZoom) {
+      this.scale = Math.min(this.fitScale * MAX_ZOOM, this.fitScale * minZoom);
+    }
+    this.offsetX = this.viewW / 2 - wx * this.scale;
+    this.offsetY = this.viewH / 2 - wy * this.scale;
+    this._clampOffset();
+    this.requestRender();
+    this._notifyView();
+  }
+
+  focusCircuit(ckt, { autoZoom = true } = {}) {
+    if (!ckt) return;
+    const fxs = ckt.fx || [];
+    if (fxs.length > 0 && autoZoom) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const f of fxs) {
+        if (f[0] < minX) minX = f[0];
+        if (f[1] < minY) minY = f[1];
+        if (f[0] > maxX) maxX = f[0];
+        if (f[1] > maxY) maxY = f[1];
+      }
+      const spanW = Math.max(600, (maxX - minX) * 2.2);
+      const spanH = Math.max(400, (maxY - minY) * 2.4);
+      const idealS = Math.min(this.viewW / spanW, this.viewH / spanH);
+      const targetZ = Math.max(2.6, Math.min(6.0, idealS / this.fitScale));
+      this.scale = this.fitScale * targetZ;
+      this.offsetX = this.viewW / 2 - ((minX + maxX) / 2) * this.scale;
+      this.offsetY = this.viewH / 2 - ((minY + maxY) / 2) * this.scale;
+      this._clampOffset();
+      this.render();
+      this._notifyView();
+      return;
+    }
+    this.focusPoint(ckt.x, ckt.y, { minZoom: autoZoom ? 3.0 : 0 });
+  }
+
+  _startPulse() {
+    if (this._animRaf) return;
+    let last = performance.now();
+    const tick = (now) => {
+      const dt = Math.min(50, now - last);
+      last = now;
+      this._pulsePhase = (this._pulsePhase + dt * 0.0026) % (Math.PI * 2);
+      this.render();
+      if (this.selectedCktId || (this.panelFocus && this.selectedPanelId) || this.selectedUnlinked) {
+        this._animRaf = requestAnimationFrame(tick);
+      } else {
+        this._animRaf = 0;
+      }
+    };
+    this._animRaf = requestAnimationFrame(tick);
+  }
+
+  _stopPulse() {
+    if (this._animRaf) {
+      cancelAnimationFrame(this._animRaf);
+      this._animRaf = 0;
+    }
+  }
+
+  requestRender() {
+    if (this._renderRaf) return;
+    this._renderRaf = requestAnimationFrame(() => {
+      this._renderRaf = 0;
+      this.render();
+    });
+  }
+
+  _notifyView() {
+    if (!this.cb.onViewChange) return;
+    const total = this.floor?.[this.mode]?.circuits?.length ?? 0;
+    const shown = this.visibleLabels.filter((l) => l.type === "ckt").length;
+    this.cb.onViewChange({
+      zoomPct: Math.round(this.getZoomFactor() * 100),
+      zoomFactor: this.getZoomFactor(),
+      shownLabels: shown,
+      totalLabels: total,
+    });
+  }
+
+  _hitTest(sx, sy) {
+    // 1. Check visible labels first (top-most layer, reverse order = highest priority)
+    if (this.layers.labels) {
+      for (let i = this.visibleLabels.length - 1; i >= 0; i--) {
+        const lb = this.visibleLabels[i];
+        if (sx >= lb.x - 2 && sx <= lb.x + lb.w + 2 && sy >= lb.y - 2 && sy <= lb.y + lb.h + 2) {
+          return lb.type === "panel"
+            ? { type: "panel", id: lb.id, obj: lb.obj }
+            : { type: "ckt", id: lb.id, obj: lb.obj };
+        }
+      }
+    }
+
+    if (!this.floor) return null;
+    const wx = (sx - this.offsetX) / this.scale;
+    const wy = (sy - this.offsetY) / this.scale;
+    const hitR = Math.max(26, 15 / this.scale);
+    const hitR2 = hitR * hitR;
+    const CELL = 250;
+    const gx = Math.floor(wx / CELL);
+    const gy = Math.floor(wy / CELL);
+    const rad = Math.ceil(hitR / CELL);
+
+    // 2. Check individual linked fixtures (O(1) spatial hash!)
+    if (this.layers.fixtures) {
+      let best = null;
+      let bestD2 = hitR2;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          const arr = this.fxGrid.get(`${gx + dx},${gy + dy}`);
+          if (!arr) continue;
+          for (const item of arr) {
+            const d2 = (item.fx[0] - wx) ** 2 + (item.fx[1] - wy) ** 2;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              best = { type: "ckt", id: item.ckt.id, obj: item.ckt, fx: item.fx };
+            }
+          }
+        }
+      }
+      if (best) return best;
+
+      // 3. Check unlinked fixtures (separate!)
+      if (this.layers.unlinked) {
+        let bestU = null;
+        let bestUD2 = hitR2;
+        for (let dx = -rad; dx <= rad; dx++) {
+          for (let dy = -rad; dy <= rad; dy++) {
+            const arr = this.unlinkedGrid.get(`${gx + dx},${gy + dy}`);
+            if (!arr) continue;
+            for (const u of arr) {
+              const d2 = (u[0] - wx) ** 2 + (u[1] - wy) ** 2;
+              if (d2 < bestUD2) {
+                bestUD2 = d2;
+                bestU = { type: "unlinked", id: "", obj: u };
+              }
+            }
+          }
+        }
+        if (bestU) return bestU;
+      }
+    }
+
+    // 4. Check circuit wiring segments (when zoomed in enough to target wires directly)
+    if (this.layers.wires && this.getZoomFactor() >= 1.6) {
+      const md = this.floor[this.mode];
+      const wHitR2 = Math.max(16, 8 / this.scale) ** 2;
+      for (const c of md.circuits) {
+        const w = c.w;
+        if (!w || !w.length) continue;
+        for (let i = 0; i < w.length; i += 4) {
+          if (ptSegDist2(wx, wy, w[i], w[i + 1], w[i + 2], w[i + 3]) <= wHitR2) {
+            return { type: "ckt", id: c.id, obj: c };
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
+  _updateHover(sx, sy) {
+    const hit = this._hitTest(sx, sy);
+    const prevKey = this.hovered ? `${this.hovered.type}:${this.hovered.id}` : "";
+    const nextKey = hit ? `${hit.type}:${hit.id}` : "";
+    this.canvas.style.cursor = hit ? "pointer" : "grab";
+    if (prevKey !== nextKey) {
+      this.hovered = hit;
+      this.requestRender();
+    }
+    if (hit) {
+      this._showTooltip(sx, sy, hit);
+    } else {
+      this._hideTooltip();
+    }
+  }
+
+  _showTooltip(sx, sy, hit) {
+    if (!this.tooltip) return;
+    if (hit.type === "ckt") {
+      const c = hit.obj;
+      const brk = c.pName ? `${c.pFloor} ${c.pName}${c.slot ? ` ${c.side} ${c.slot}번` : ""}` : "분전반 미매칭";
+      this.tooltip.replaceChildren(
+        Object.assign(document.createElement("strong"), { textContent: `${c.id} · ${c.kind}` }),
+        Object.assign(document.createElement("span"), { textContent: `${brk}${c.sum ? ` · ${c.sum}` : ""}` }),
+      );
+    } else if (hit.type === "panel") {
+      const p = hit.obj;
+      this.tooltip.replaceChildren(
+        Object.assign(document.createElement("strong"), { textContent: `분전반 ${p.name}` }),
+        Object.assign(document.createElement("span"), { textContent: `${p.loc} (${p.kind}, 차단기 ${p.rows.length}개)` }),
+      );
+    } else {
+      const u = hit.obj;
+      this.tooltip.replaceChildren(
+        Object.assign(document.createElement("strong"), { textContent: `${u[4]} (미연결 기구)` }),
+        Object.assign(document.createElement("span"), { textContent: "원본 DWG에 회로 표기/배선 연결이 없는 기구입니다" }),
+      );
+    }
+    this.tooltip.hidden = false;
+    const tx = Math.min(Math.max(8, sx + 14), Math.max(8, this.viewW - 260));
+    const ty = Math.min(Math.max(8, sy - 44), Math.max(8, this.viewH - 54));
+    this.tooltip.style.transform = `translate(${Math.round(tx)}px, ${Math.round(ty)}px)`;
+  }
+
+  _hideTooltip() {
+    if (this.tooltip) this.tooltip.hidden = true;
+  }
+
+  _handleTap(sx, sy) {
+    const hit = this._hitTest(sx, sy);
+    if (!hit) {
+      if (this.selectedCktId || this.panelFocus || this.selectedUnlinked) {
+        this.cb.onClearSelection?.();
+      }
+      return;
+    }
+    if (hit.type === "ckt") {
+      this.cb.onSelectCircuit?.(hit.obj);
+    } else if (hit.type === "panel") {
+      this.cb.onSelectPanel?.(hit.id);
+    } else if (hit.type === "unlinked") {
+      this.cb.onSelectUnlinked?.(hit.obj);
+    }
+  }
+
+  _drawFixture(ctx, x, y, blkKey, rot, strokeCol, fillCol, lineW, detailed, dashed = false) {
+    const bPath = detailed ? this.blockPaths.get(blkKey) : null;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate((rot * Math.PI) / 180);
+    if (dashed) ctx.setLineDash([4 / this.scale, 3 / this.scale]);
+
+    if (bPath) {
+      // Draw actual AutoCAD block vector symbol!
+      const meta = this.blockMeta[blkKey];
+      if (meta) {
+        ctx.fillStyle = fillCol;
+        ctx.fillRect(-meta.hw, -meta.hh, meta.hw * 2, meta.hh * 2);
+      }
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = lineW;
+      ctx.stroke(bPath);
+    } else {
+      // Ultra-crisp delicate overview symbol when zoomed out
+      const r = Math.max(8, 2.0 / this.scale);
+      ctx.fillStyle = strokeCol;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (dashed) {
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = lineW;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  render() {
+    const ctx = this.ctx;
+    if (!ctx || this.viewW <= 0 || this.viewH <= 0) return;
+    const dark = isDarkTheme();
+    const pal = getPalette(dark);
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    if (!this.floor) return;
+
+    const md = this.floor[this.mode];
+    const hasFocus = Boolean(this.selectedCktId || (this.panelFocus && this.selectedPanelId) || this.selectedUnlinked);
+    const hovCktId = this.hovered?.type === "ckt" ? this.hovered.id : null;
+    const detailed = this.scale * 22 >= 3.2; // Reveal full real AutoCAD block linework as soon as readable!
+
+    ctx.save();
+    ctx.translate(this.offsetX, this.offsetY);
+    ctx.scale(this.scale, this.scale);
+
+    // 1. Pure AutoCAD Architectural Structure Vectors (100% crisp at any zoom!)
+    if (this.layers.arch && this.archPath) {
+      ctx.strokeStyle = pal.arch;
+      ctx.lineWidth = Math.max(0.8, 1.05 / this.scale);
+      ctx.lineCap = "round";
+      ctx.stroke(this.archPath);
+    }
+
+    // 2. Electrical Wiring Vectors (strictly per-circuit & per-kind)
+    if (this.layers.wires) {
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const baseLW = Math.max(1.1, 1.35 / this.scale);
+
+      // Unassigned background conduits
+      ctx.save();
+      ctx.globalAlpha = hasFocus ? 0.16 : 0.72;
+      ctx.lineWidth = baseLW;
+      if (this.bgWires.n) { ctx.strokeStyle = pal.wireN; ctx.stroke(this.bgWires.n); }
+      if (this.bgWires.e) { ctx.strokeStyle = pal.wireE; ctx.stroke(this.bgWires.e); }
+      if (this.bgWires.p) { ctx.strokeStyle = pal.wireP; ctx.stroke(this.bgWires.p); }
+      ctx.restore();
+
+      // Per-circuit CAD wires
+      for (const c of md.circuits) {
+        const wp = this.cktWirePaths.get(c.id);
+        if (!wp) continue;
+        const isSel = c.id === this.selectedCktId;
+        const isPanelMatch = !this.selectedCktId && this.panelFocus && c.panel === this.selectedPanelId;
+        const isHov = c.id === hovCktId;
+        if (isSel) continue; // Drawn on top with luminous highlight below
+
+        ctx.save();
+        ctx.globalAlpha = hasFocus && !isPanelMatch && !isHov ? 0.16 : 1;
+        ctx.strokeStyle = isHov
+          ? pal.hiSky
+          : (c.kind === "비상전등" ? pal.wireE : (c.kind === "전열" ? pal.wireP : pal.wireN));
+        ctx.lineWidth = isHov || isPanelMatch ? Math.max(1.8, 2.2 / this.scale) : baseLW;
+        ctx.stroke(wp);
+        ctx.restore();
+      }
+    }
+
+    // 3. Individual Fixture Objects (real AutoCAD block vector geometries!)
+    if (this.layers.fixtures) {
+      const fxLW = Math.max(1.0, 1.3 / this.scale);
+
+      // Panel cabinets (ldb)
+      for (const ldb of md.ldbs || []) {
+        ctx.save();
+        ctx.globalAlpha = hasFocus ? 0.35 : 0.9;
+        this._drawFixture(ctx, ldb[0], ldb[1], "ldb", ldb[2] || 0, pal.ldb, pal.ldbFill, fxLW * 1.15, true, false);
+        ctx.restore();
+      }
+
+      // Separate Unlinked Fixtures (distinct muted dashed style!)
+      if (this.layers.unlinked) {
+        for (const u of md.unlinked || []) {
+          const isSelU = this.selectedUnlinked && this.selectedUnlinked[0] === u[0] && this.selectedUnlinked[1] === u[1];
+          ctx.save();
+          ctx.globalAlpha = hasFocus && !isSelU ? 0.18 : 0.72;
+          this._drawFixture(
+            ctx, u[0], u[1], u[2], u[3] || 0,
+            isSelU ? pal.hiSky : pal.unlinked,
+            isSelU ? pal.hiSkyFill : pal.unlinkedFill,
+            fxLW, detailed, true
+          );
+          ctx.restore();
+        }
+      }
+
+      // Linked Circuit Fixtures
+      for (const c of md.circuits) {
+        const isSel = c.id === this.selectedCktId;
+        const isPanelMatch = !this.selectedCktId && this.panelFocus && c.panel === this.selectedPanelId;
+        const isHov = c.id === hovCktId;
+        if (isSel) continue; // Drawn vivid on top below
+
+        const strokeCol = isHov
+          ? pal.hiSky
+          : (c.kind === "비상전등" ? pal.fxE : (c.kind === "전열" ? pal.fxP : pal.fxN));
+        const fillCol = isHov
+          ? pal.hiSkyFill
+          : (c.kind === "비상전등" ? pal.fxEFill : (c.kind === "전열" ? pal.fxPFill : pal.fxNFill));
+
+        ctx.save();
+        ctx.globalAlpha = hasFocus && !isPanelMatch && !isHov ? 0.2 : 1;
+        for (const fx of c.fx || []) {
+          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, strokeCol, fillCol, isHov ? fxLW * 1.35 : fxLW, detailed, false);
+        }
+        ctx.restore();
+      }
+    }
+
+    // 4. Decoder-style Soft Highlight Layer (selected circuit / panel / unlinked)
+    const pulse = (Math.sin(this._pulsePhase) + 1) / 2; // smooth 0..1
+    const selCkt = this.selectedCktId ? this.cktById.get(this.selectedCktId) : null;
+    if (selCkt) {
+      const fxs = selCkt.fx && selCkt.fx.length ? selCkt.fx : [[selCkt.x, selCkt.y, "", 0]];
+
+      // 4a. Subtle dashed sky-blue zone box wrapping all fixtures of the circuit
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const f of fxs) {
+        if (f[0] < minX) minX = f[0];
+        if (f[1] < minY) minY = f[1];
+        if (f[0] > maxX) maxX = f[0];
+        if (f[1] > maxY) maxY = f[1];
+      }
+      if (Number.isFinite(minX)) {
+        const pad = Math.max(48, 16 / this.scale);
+        ctx.save();
+        drawRoundedRect(ctx, minX - pad, minY - pad, (maxX - minX) + pad * 2, (maxY - minY) + pad * 2, Math.max(24, 8 / this.scale));
+        ctx.fillStyle = pal.hiSkyZone;
+        ctx.fill();
+        ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.65)" : "rgba(14, 165, 233, 0.58)";
+        ctx.lineWidth = Math.max(1.4, 1.8 / this.scale);
+        ctx.setLineDash([7 / this.scale, 5 / this.scale]);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4b. Soft thin trace line to connected panel
+      const panelObj = this.panelById.get(selCkt.panel);
+      if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === this.floor.code) {
+        ctx.save();
+        ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.55)" : "rgba(14, 165, 233, 0.52)";
+        ctx.lineWidth = Math.max(1.5, 2.0 / this.scale);
+        ctx.setLineDash([8 / this.scale, 5 / this.scale]);
+        ctx.beginPath();
+        ctx.moveTo(panelObj.x, panelObj.y);
+        ctx.lineTo(selCkt.x, selCkt.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4c. Illuminated real CAD wiring of the selected circuit!
+      const selWp = this.cktWirePaths.get(selCkt.id);
+      if (this.layers.wires && selWp) {
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.25)" : "rgba(14, 165, 233, 0.2)";
+        ctx.lineWidth = Math.max(4.5, 6.5 / this.scale);
+        ctx.stroke(selWp);
+        ctx.strokeStyle = pal.hiSky;
+        ctx.lineWidth = Math.max(2.0, 2.4 / this.scale);
+        ctx.stroke(selWp);
+        ctx.restore();
+      }
+
+      // 4d. Selected circuit's fixtures + gentle breathing sky-blue pulse ripples!
+      const fxLW = Math.max(1.4, 1.75 / this.scale);
+      for (const fx of fxs) {
+        // Expanding soft sky ripple
+        const rBase = Math.max(24, 9 / this.scale);
+        const rRip = rBase + pulse * Math.max(36, 15 / this.scale);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(fx[0], fx[1], rRip, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.72 - pulse * 0.62).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.3, 1.8 / this.scale);
+        ctx.stroke();
+
+        // Soft glowing core halo
+        ctx.beginPath();
+        ctx.arc(fx[0], fx[1], Math.max(18, 6.5 / this.scale), 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(56, 189, 248, ${(0.28 - pulse * 0.1).toFixed(3)})`;
+        ctx.fill();
+        ctx.restore();
+
+        if (fx[2]) {
+          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, pal.hiSky, pal.hiSkyFill, fxLW, true, false);
+        }
+      }
+    } else if (this.panelFocus && this.selectedPanelId) {
+      const panelObj = this.panelById.get(this.selectedPanelId);
+      for (const c of md.circuits) {
+        if (c.panel !== this.selectedPanelId) continue;
+        if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === this.floor.code) {
+          ctx.save();
+          ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.34)" : "rgba(14, 165, 233, 0.3)";
+          ctx.lineWidth = Math.max(1.2, 1.5 / this.scale);
+          ctx.setLineDash([7 / this.scale, 5 / this.scale]);
+          ctx.beginPath();
+          ctx.moveTo(panelObj.x, panelObj.y);
+          ctx.lineTo(c.x, c.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    } else if (this.selectedUnlinked) {
+      const u = this.selectedUnlinked;
+      const rRip = Math.max(26, 10 / this.scale) + pulse * Math.max(32, 14 / this.scale);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(u[0], u[1], rRip, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(148, 163, 184, ${(0.75 - pulse * 0.6).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.4, 1.8 / this.scale);
+      ctx.setLineDash([5 / this.scale, 4 / this.scale]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore(); // Back to crisp screen-pixel coordinates for labels!
+
+    // 5. Collision-Free Screen-Space Circuit & Panel Labels (0 overlaps at every zoom!)
+    this.visibleLabels = [];
+    this._drawLabels(ctx, pal, dark, hasFocus, pulse);
+
+    const shownCkts = this.visibleLabels.filter((l) => l.type === "ckt").length;
+    const zPct = Math.round(this.getZoomFactor() * 100);
+    const vKey = `${zPct}:${shownCkts}:${this.layers.labels}`;
+    if (vKey !== this._lastViewKey) {
+      this._lastViewKey = vKey;
+      this._notifyView();
+    }
+  }
+
+  _drawLabels(ctx, pal, dark, hasFocus, pulse) {
+    const md = this.floor[this.mode];
+    const items = [];
+
+    // Always include active selected circuit & hit panel even if labels toggle is off
+    const showAll = this.layers.labels;
+
+    for (const p of this.floor.panels || []) {
+      if (p.x == null || p.y == null || p.floorCode !== this.floor.code) continue;
+      const isHit = this.panelFocus && p.id === this.selectedPanelId;
+      if (!showAll && !isHit) continue;
+      const sx = p.x * this.scale + this.offsetX;
+      const sy = p.y * this.scale + this.offsetY;
+      if (sx < -60 || sx > this.viewW + 60 || sy < -30 || sy > this.viewH + 30) continue;
+      items.push({
+        type: "panel", id: p.id, obj: p, text: p.name, sx, sy,
+        prio: isHit ? 4 : 2, isHit, isEmerg: p.kind === "비상",
+      });
+    }
+
+    for (const c of md.circuits) {
+      const isSel = c.id === this.selectedCktId;
+      const isPanelMatch = !this.selectedCktId && this.panelFocus && c.panel === this.selectedPanelId;
+      const isHov = this.hovered?.type === "ckt" && this.hovered.id === c.id;
+      if (!showAll && !isSel) continue;
+      const sx = c.x * this.scale + this.offsetX;
+      const sy = c.y * this.scale + this.offsetY;
+      if (sx < -60 || sx > this.viewW + 60 || sy < -30 || sy > this.viewH + 30) continue;
+      items.push({
+        type: "ckt", id: c.id, obj: c, text: c.id, sx, sy,
+        prio: isSel ? 5 : isHov ? 3 : isPanelMatch ? 2.5 : 1,
+        weight: c.n || 0,
+        isSel, isPanelMatch, isHov,
+        kind: c.kind,
+      });
+    }
+
+    items.sort((a, b) => (b.prio - a.prio) || ((b.weight || 0) - (a.weight || 0)));
+
+    const placed = [];
+    const pad = 3;
+    const nudges = [[0, 0], [0, -16], [0, 16], [26, 0], [-26, 0]];
+    const fits = (x, y, w, h) => {
+      for (const b of placed) {
+        if (!(x + w + pad <= b.x || b.x + b.w + pad <= x || y + h + pad <= b.y || b.y + b.h + pad <= y)) return false;
+      }
+      return true;
+    };
+
+    const isMob = this.viewW < 600;
+    const cktFont = `700 ${isMob ? 9 : 10}px "JetBrains Mono", "Cascadia Mono", Consolas, monospace`;
+    const pnlFont = `700 ${isMob ? 9.5 : 10.5}px "JetBrains Mono", "Cascadia Mono", Consolas, monospace`;
+
+    for (const it of items) {
+      ctx.font = it.type === "panel" ? pnlFont : cktFont;
+      const tw = ctx.measureText(it.text).width;
+      const bw = Math.ceil(tw + (it.type === "panel" ? 10 : 8));
+      const bh = it.type === "panel" ? 17 : 15;
+      const mustShow = it.isSel || it.isHit;
+
+      let chosen = null;
+      for (const [nx, ny] of nudges) {
+        const bx = Math.round(it.sx - bw / 2 + nx);
+        const by = Math.round(it.sy - bh / 2 + ny);
+        if (mustShow || fits(bx, by, bw, bh)) {
+          chosen = { x: bx, y: by, w: bw, h: bh };
+          break;
+        }
+      }
+      if (!chosen) continue;
+      placed.push(chosen);
+      this.visibleLabels.push({ type: it.type, id: it.id, obj: it.obj, ...chosen });
+
+      // Paint badge
+      ctx.save();
+      const dimmed = hasFocus && !it.isSel && !it.isHit && !it.isPanelMatch && !it.isHov;
+      if (dimmed) ctx.globalAlpha = 0.34;
+
+      drawRoundedRect(ctx, chosen.x, chosen.y, chosen.w, chosen.h, it.type === "panel" ? 4 : 3.5);
+      if (it.isSel) {
+        ctx.shadowColor = "rgba(56, 189, 248, 0.45)";
+        ctx.shadowBlur = 6 + pulse * 6;
+        ctx.fillStyle = pal.selBg;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = pal.selTx;
+      } else if (it.isHit) {
+        ctx.shadowColor = "rgba(16, 185, 129, 0.4)";
+        ctx.shadowBlur = 6 + pulse * 5;
+        ctx.fillStyle = pal.hiGreenFill;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "#34d399";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+      } else if (it.type === "panel") {
+        ctx.fillStyle = pal.panelBg;
+        ctx.fill();
+        ctx.strokeStyle = it.isEmerg ? pal.panelBdE : pal.panelBd;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.fillStyle = it.isEmerg ? pal.panelTxE : pal.panelTx;
+      } else {
+        const isEm = it.kind === "비상전등";
+        const isPw = it.kind === "전열";
+        ctx.fillStyle = it.isHov
+          ? pal.selBg
+          : (isEm ? pal.badgeBgE : (isPw ? pal.badgeBgP : pal.badgeBgN));
+        ctx.fill();
+        ctx.strokeStyle = it.isHov
+          ? "#38bdf8"
+          : (isEm ? pal.badgeBdE : (isPw ? pal.badgeBdP : pal.badgeBdN));
+        ctx.lineWidth = it.isHov ? 1.4 : 1;
+        ctx.stroke();
+        ctx.fillStyle = it.isHov
+          ? pal.selTx
+          : (isEm ? pal.badgeTxE : (isPw ? pal.badgeTxP : pal.badgeTxN));
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(it.text, chosen.x + chosen.w / 2, chosen.y + chosen.h / 2 + 0.5);
+      ctx.restore();
+    }
+  }
+
+  destroy() {
+    this._stopPulse();
+    if (this._renderRaf) cancelAnimationFrame(this._renderRaf);
+    this._ro?.disconnect();
+    this._mo?.disconnect();
+  }
+}

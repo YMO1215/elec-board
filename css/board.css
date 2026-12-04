@@ -4131,6 +4131,8 @@ dialog.cal.account > .cal-inner .modal-head {
 
 .ef-chips .chip { font-size: 12.5px; min-height: 28px; padding: 0 10px; }
 .ef-brk-card .brk-core.is-emerg { background: var(--destructive); }
+.ef-brk-card .brk-core.is-unlinked { background: #64748b; }
+.ef-brk-card.is-unlinked { cursor: default; }
 
 .ef-controls {
   display: flex;
@@ -4140,9 +4142,11 @@ dialog.cal.account > .cal-inner .modal-head {
   gap: 6px 10px;
 }
 .ef-zoom-grp,
-.ef-ctrl-right {
+.ef-ctrl-right,
+.ef-layer-grp {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 5px;
 }
 .ef-zbtn {
@@ -4152,7 +4156,7 @@ dialog.cal.account > .cal-inner .modal-head {
 .ef-zbtn::after { inset: -5px; }
 .ef-zbtn:disabled { opacity: 0.35; pointer-events: none; }
 .ef-zpct {
-  min-width: 40px;
+  min-width: 44px;
   text-align: center;
   font-family: var(--font-mono, monospace);
   font-size: 12px;
@@ -4161,13 +4165,13 @@ dialog.cal.account > .cal-inner .modal-head {
   font-variant-numeric: tabular-nums;
 }
 .ef-pill-btn {
-  min-height: 30px;
-  padding: 0 10px;
+  min-height: 28px;
+  padding: 0 9px;
   border: 1px solid var(--separator);
   border-radius: 7px;
   background: var(--card-surface);
   color: var(--secondary-label);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: background-color 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
@@ -4183,180 +4187,56 @@ dialog.cal.account > .cal-inner .modal-head {
   font-size: 11.5px;
   color: var(--tertiary-label);
   white-space: nowrap;
+  margin-right: 4px;
 }
 
-.ef-scroll {
-  display: flex;
-  flex-direction: column;
-  overflow: auto !important;
-  touch-action: pan-x pan-y;
-  cursor: grab;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-.ef-scroll.is-panning { cursor: grabbing; }
-.ef-canvas {
+.ef-stage {
   position: relative;
-  flex: none;
-  margin: auto 0;
-  min-width: 100%;
-  cursor: inherit;
+  width: 100%;
+  height: clamp(340px, 50vh, 560px);
+  border: 1px solid var(--separator);
+  border-radius: var(--r-card, 12px);
+  overflow: hidden;
+  background: #f8fafc;
+  user-select: none;
+  touch-action: none;
 }
-.ef-svg,
-.ef-markers {
-  position: absolute;
-  inset: 0;
+:root[data-theme="dark"] .ef-stage { background: #081326; }
+.ef-stage.is-panning,
+.ef-stage.is-panning .ef-cad-canvas { cursor: grabbing !important; }
+.ef-cad-canvas {
+  display: block;
   width: 100%;
   height: 100%;
+  cursor: grab;
+  touch-action: none;
 }
-.ef-svg { pointer-events: none; z-index: 2; }
-.ef-markers { z-index: 3; pointer-events: none; }
-.ef-markers.is-labels-off .ef-ckt:not(.is-found),
-.ef-markers.is-labels-off .ef-panel:not(.is-hit) {
-  display: none;
-}
-
-.ef-zone-box {
-  fill: rgba(56, 189, 248, 0.065);
-  stroke: rgba(14, 165, 233, 0.58);
-  stroke-width: 2.2;
-  stroke-dasharray: 8 5;
-  stroke-linecap: round;
-}
-.ef-trace {
-  stroke: rgba(14, 165, 233, 0.54);
-  stroke-width: 2.5;
-  stroke-dasharray: 9 6;
-  stroke-linecap: round;
-}
-.ef-trace.is-soft { opacity: 0.34; stroke-width: 2; }
-.ef-fx-ripple {
-  fill: none;
-  stroke: rgba(56, 189, 248, 0.78);
-  stroke-width: 2.2;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ef-ripple 2.3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-.ef-fx-hit {
-  fill: rgba(56, 189, 248, 0.34);
-  stroke: rgba(14, 165, 233, 0.88);
-  stroke-width: 2;
-  animation: ef-breathe 2.3s ease-in-out infinite;
-}
-.ef-fx-hit.is-soft {
-  fill: rgba(56, 189, 248, 0.22);
-  stroke: rgba(14, 165, 233, 0.62);
-  stroke-width: 1.8;
-  animation: none;
-}
-@keyframes ef-ripple {
-  0% { transform: scale(0.85); opacity: 0.78; }
-  100% { transform: scale(2.45); opacity: 0; }
-}
-@keyframes ef-breathe {
-  0%, 100% { opacity: 0.92; }
-  50% { opacity: 0.52; }
-}
-
-.ef-panel {
+.ef-tooltip {
   position: absolute;
-  transform: translate(calc(-50% + var(--nx, 0px)), calc(-50% + var(--ny, 0px)));
-  pointer-events: auto;
-  z-index: 4;
-  padding: 1px 5px;
-  border: 1.5px solid rgba(79, 91, 213, 0.78);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #3730a3;
-  font-family: var(--font-mono, monospace);
-  font-size: 9.5px;
-  line-height: 1.3;
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-}
-.ef-panel.is-emerg {
-  border-color: rgba(225, 29, 72, 0.8);
-  color: #be123c;
-}
-.ef-panel:hover {
-  z-index: 7;
-  background: #4f5bd5;
-  color: #fff;
-}
-.ef-panel.is-hit {
-  z-index: 9;
-  border: 1.5px solid #34d399;
-  background: rgba(16, 185, 129, 0.9);
-  color: #fff;
-  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.28), 0 0 0 3px rgba(52, 211, 153, 0.24);
-  animation: ef-halo-green 2.4s ease-in-out infinite;
-}
-@keyframes ef-halo-green {
-  0%, 100% { box-shadow: 0 2px 10px rgba(16, 185, 129, 0.26), 0 0 0 3px rgba(52, 211, 153, 0.22); }
-  50% { box-shadow: 0 2px 14px rgba(16, 185, 129, 0.36), 0 0 0 6px rgba(52, 211, 153, 0.08); }
-}
-
-.ef-ckt {
-  position: absolute;
-  transform: translate(calc(-50% + var(--nx, 0px)), calc(-50% + var(--ny, 0px)));
-  pointer-events: auto;
-  z-index: 3;
-  padding: 0 4px;
-  border: 1px solid rgba(37, 99, 235, 0.5);
-  border-radius: 3px;
-  background: rgba(239, 246, 255, 0.92);
-  color: #1d4ed8;
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  line-height: 1.4;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.ef-ckt.is-crowded,
-.ef-panel.is-crowded {
-  display: none;
-}
-.ef-ckt.is-emerg {
-  border-color: rgba(225, 29, 72, 0.55);
-  background: rgba(255, 241, 242, 0.92);
-  color: #be123c;
-}
-.ef-ckt.is-power {
-  border-color: rgba(13, 148, 136, 0.55);
-  background: rgba(240, 253, 250, 0.92);
-  color: #0f766e;
-}
-.ef-ckt:hover {
-  z-index: 7;
-  background: #1d4ed8;
-  color: #fff;
-}
-.ef-ckt.is-emerg:hover { background: #be123c; color: #fff; }
-.ef-ckt.is-power:hover { background: #0f766e; color: #fff; }
-.ef-markers.has-focus .ef-ckt:not(.is-found):not(.is-panel-match),
-.ef-markers.has-focus .ef-panel:not(.is-hit) {
-  opacity: 0.36;
-  transition: opacity 0.18s var(--ease);
-}
-.ef-markers.has-focus .ef-ckt:hover,
-.ef-markers.has-focus .ef-panel:hover {
-  opacity: 1;
-}
-.ef-ckt.is-found {
-  z-index: 10;
-  background: rgba(15, 23, 42, 0.9);
+  top: 0;
+  left: 0;
+  z-index: 12;
+  display: grid;
+  gap: 2px;
+  max-width: 250px;
+  padding: 6px 10px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.92);
   color: #f8fafc;
-  border: 1.5px solid #38bdf8;
-  box-shadow: 0 2px 10px rgba(14, 165, 233, 0.28), 0 0 0 3px rgba(56, 189, 248, 0.22);
-  animation: ef-halo-sky 2.4s ease-in-out infinite;
+  font-size: 11.5px;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
 }
-@keyframes ef-halo-sky {
-  0%, 100% { box-shadow: 0 2px 10px rgba(14, 165, 233, 0.26), 0 0 0 3px rgba(56, 189, 248, 0.22); }
-  50% { box-shadow: 0 2px 14px rgba(14, 165, 233, 0.38), 0 0 0 6px rgba(56, 189, 248, 0.07); }
+.ef-tooltip[hidden] { display: none; }
+.ef-tooltip strong {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: #7dd3fc;
 }
+.ef-tooltip span { color: #e2e8f0; font-size: 11px; }
 
 .ef-dot {
   display: inline-block;
@@ -4369,6 +4249,11 @@ dialog.cal.account > .cal-inner .modal-head {
 .ef-dot.is-emerg { background: #e11d48; border-radius: 2px; }
 .ef-dot.is-power { background: #0d9488; border-radius: 2px; }
 .ef-dot.is-panel { background: #5e6ad2; border-radius: 2px; }
+.ef-dot.is-unlinked {
+  background: transparent;
+  border: 1.5px dashed #64748b;
+  border-radius: 50%;
+}
 
 .ef-pt-tabs {
   display: flex;
@@ -4386,12 +4271,10 @@ dialog.cal.account > .cal-inner .modal-head {
 @media (max-width: 680px) {
   .ef-modes { width: 100%; }
   .ef-mode-btn { flex: 1; }
-  .ef-ckt { font-size: 8px; padding: 0 2.5px; }
-  .ef-panel { font-size: 8.5px; padding: 1px 4px; }
+  .ef-stage { height: clamp(300px, 46vh, 440px); }
+  .ef-pill-btn { padding: 0 7.5px; font-size: 11px; min-height: 27px; }
+  .ef-vishint { display: none; }
   .ef-pt-tabs { width: 100%; margin-left: 0; }
   .ef-pt-tabs .pt-tab { flex: none; padding: 0 8px; }
   .ef-pt-who { font-size: 11px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ef-ckt.is-found, .ef-panel.is-hit, .ef-fx-hit, .ef-fx-ripple { animation: none; }
 }

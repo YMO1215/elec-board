@@ -1,36 +1,23 @@
-// 전등·전열 도면 tab: per-floor lighting (전등) and power (전열) floor plans extracted from the
-// 05. 전기 CAD drawings. Supports pointer-anchored wheel zoom, two-finger pinch zoom, 2D drag pan,
-// collision-free progressive circuit labels, fixture tap lookup, and synced 좌|우 분전반 차단기표.
+// 전등·전열 도면 tab: lossless AutoCAD vector floorplan viewer (Canvas2D Retina CAD engine)
+// with per-floor architectural structure vectors, real CAD block symbols, 3-stage traced
+// per-circuit wiring, separate unlinked fixture display, CAD layer toggles, and synced 좌|우 차단기표.
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
+import { CadFloorCanvas } from "./cadcanvas.js";
 
 const INDEX_URL = "assets/floors/index.json";
 const FLOOR_URL = (code) => `assets/floors/${code}.json`;
 const SPARE_RE = /^(SP|SPARE|예비)$/i;
-
-const MAX_SCALE = 6;
-const ZOOM_STEP = 1.4;
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-function svgEl(tag, attrs = {}) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  return el;
-}
-
-function wheelFactor(e, pageHeight = 800) {
-  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageHeight : 1;
-  const dy = Math.max(-300, Math.min(300, e.deltaY * unit));
-  return Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002));
-}
+const ZOOM_STEP = 1.45;
 
 const norm = (s) => String(s ?? "").trim().toUpperCase().replace(/[\s\-_]/g, "");
 
 let built = false;
 let indexData = null;
 const floorCache = new Map();
+const archCache = new Map();
 
-/** Builds the 전등·전열 도면 tab once; later calls refresh the fitted viewport box. */
+/** Builds the 전등·전열 도면 tab once; later calls refresh the viewport size. */
 export function renderElecMap(section) {
   if (built) return;
   built = true;
@@ -40,10 +27,9 @@ export function renderElecMap(section) {
   let curData = null;
   let selectedCkt = null;
   let selectedPanelId = "";
-  let panelHighlight = false;
+  let panelFocus = false;
+  let selectedUnlinked = null;
   let showSpare = false;
-  let showLabels = true;
-  let scale = 1; // 1 = whole drawing width fits the scroller box
   let loadingSeq = 0;
 
   // Header controls
@@ -55,40 +41,50 @@ export function renderElecMap(section) {
   // Search + feedback + connected breaker card
   const input = h("input", {
     class: "map-search", type: "search", enterkeyhint: "search", autocomplete: "off",
-    placeholder: "회로번호 · 판넬명 · 부하명 검색 (예: LA1, RF-5, LN-1-A, 화장실)",
+    placeholder: "회로번호 · 판넬명 · 부하명 검색 (예: LA1, LEA1, RF-5, LN-1-A, 화장실)",
     "aria-label": "회로 또는 분전반 검색", maxlength: "30",
   });
   const result = h("p", { class: "map-result", role: "status", "aria-live": "polite" },
-    "도면의 등기구·전열 회로 또는 판넬을 누르면 연결된 층·판넬·차단기를 보여줘요");
+    "도면의 등기구·전열 기구, 배선 또는 분전반을 누르면 연결된 층·판넬·차단기를 보여줘요");
   const chips = h("div", { class: "map-chips ef-chips", hidden: true });
   const infoCard = h("div", { class: "map-breakers ef-info", hidden: true });
 
-  // Zoom & label controls toolbar right above the map
-  const zoomOutBtn = h("button", { class: "icon-btn ef-zbtn", type: "button", "aria-label": "축소", title: "축소", onClick: () => zoomAt(scale / ZOOM_STEP) }, icon("zoom-out", 16));
+  // CAD Zoom & Layer Controls Toolbar
+  const zoomOutBtn = h("button", { class: "icon-btn ef-zbtn", type: "button", "aria-label": "축소", title: "축소", onClick: () => cad.setZoomFactor(cad.getZoomFactor() / ZOOM_STEP) }, icon("zoom-out", 16));
   const zoomPct = h("span", { class: "ef-zpct", "aria-live": "off" }, "100%");
-  const zoomInBtn = h("button", { class: "icon-btn ef-zbtn", type: "button", "aria-label": "확대", title: "확대", onClick: () => zoomAt(scale * ZOOM_STEP) }, icon("zoom-in", 16));
-  const zoomResetBtn = h("button", { class: "ef-pill-btn", type: "button", onClick: () => resetZoom() }, "전체맞춤");
-  const labelToggleBtn = h("button", {
-    class: "ef-pill-btn", type: "button", "aria-pressed": "true",
-    onClick: () => {
-      showLabels = !showLabels;
-      labelToggleBtn.setAttribute("aria-pressed", String(showLabels));
-      markersLayer.classList.toggle("is-labels-off", !showLabels);
-      if (showLabels) scheduleLayout();
-      paintVisHint();
-    },
-  }, "회로명");
+  const zoomInBtn = h("button", { class: "icon-btn ef-zbtn", type: "button", "aria-label": "확대", title: "확대", onClick: () => cad.setZoomFactor(cad.getZoomFactor() * ZOOM_STEP) }, icon("zoom-in", 16));
+  const zoomResetBtn = h("button", { class: "ef-pill-btn", type: "button", onClick: () => cad.fitToScreen(true) }, "전체맞춤");
+
+  const makeLayerBtn = (key, label) => {
+    const btn = h("button", {
+      class: "ef-pill-btn ef-layer-btn",
+      type: "button",
+      "aria-pressed": "true",
+      onClick: () => {
+        const next = btn.getAttribute("aria-pressed") !== "true";
+        btn.setAttribute("aria-pressed", String(next));
+        cad.setLayer(key, next);
+      },
+    }, label);
+    return btn;
+  };
+  const layerArchBtn = makeLayerBtn("arch", "건축");
+  const layerWiresBtn = makeLayerBtn("wires", "배선");
+  const layerFxBtn = makeLayerBtn("fixtures", "기구");
+  const layerLabelsBtn = makeLayerBtn("labels", "회로명");
+  const layerUnlinkedBtn = makeLayerBtn("unlinked", "미연결");
+
   const visHint = h("span", { class: "ef-vishint" }, "");
   const controlsBar = h("div", { class: "ef-controls" },
     h("div", { class: "ef-zoom-grp" }, zoomOutBtn, zoomPct, zoomInBtn, zoomResetBtn),
-    h("div", { class: "ef-ctrl-right" }, visHint, labelToggleBtn));
+    h("div", { class: "ef-ctrl-right" },
+      visHint,
+      h("div", { class: "ef-layer-grp", role: "group", "aria-label": "도면 레이어" },
+        layerArchBtn, layerWiresBtn, layerFxBtn, layerLabelsBtn, layerUnlinkedBtn)));
 
-  // Floor plan canvas + 2D scrollable zoom viewport
-  const floorImg = h("img", { class: "map-floor", alt: "층별 전기 평면도", draggable: "false", decoding: "async" });
-  const overlaySvg = svgEl("svg", { class: "ef-svg", viewBox: "0 0 2800 739", "aria-hidden": "true" });
-  const markersLayer = h("div", { class: "ef-markers" });
-  const canvas = h("div", { class: "map-canvas ef-canvas" }, floorImg, overlaySvg, markersLayer);
-  const scroller = h("div", { class: "map-scroll ef-scroll", tabindex: "-1" }, canvas);
+  // Retina Canvas2D CAD Stage + floating hover tooltip
+  const tooltip = h("div", { class: "ef-tooltip", hidden: true });
+  const stage = h("div", { class: "ef-stage", tabindex: "-1" }, tooltip);
 
   const legend = h("p", { class: "map-legend ef-legend" });
   const panelTable = h("section", { class: "panel-table", "aria-label": "분전반 차단기표" });
@@ -98,313 +94,36 @@ export function renderElecMap(section) {
       h("span", { class: "avatar p2", "aria-hidden": "true" }, "전"),
       h("div", { class: "map-title head-title" },
         h("h2", { id: "elec-title" }, "전등·전열 도면"),
-        h("p", {}, "층별 등기구·전열 배치 · 판넬/차단기 연동")),
+        h("p", {}, "DWG 원본 벡터 · 등기구·전열·배선 · 분전반 연동")),
       modeBar),
     floorBar,
     h("div", { class: "map-find" }, input, result, chips, infoCard),
     controlsBar,
-    scroller,
+    stage,
     legend,
     panelTable);
 
-  // ---- Zoom & 2D Pan Engine (mouse wheel + 2D drag + two-finger pinch + double-click)
-  const baseWidth = () => Math.max(scroller.clientWidth || 360, 320);
-
-  let layoutRaf = 0;
-  function scheduleLayout() {
-    if (layoutRaf) return;
-    layoutRaf = requestAnimationFrame(() => {
-      layoutRaf = 0;
-      layoutLabels();
-    });
-  }
-
-  function updateBoxHeight() {
-    if (!curData) return;
-    const md = curData[curMode];
-    const bw = baseWidth();
-    const fitH = Math.round(bw * (md.h / md.w));
-    const isMob = matchMedia("(max-width: 680px)").matches;
-    const minH = isMob ? 290 : 340;
-    const maxH = isMob ? Math.min(430, Math.round(innerHeight * 0.5)) : Math.min(540, Math.round(innerHeight * 0.56));
-    scroller.style.height = `${Math.max(minH, Math.min(maxH, Math.round(fitH * 1.25)))}px`;
-  }
-
-  function setScale(next) {
-    scale = Math.max(1, Math.min(MAX_SCALE, next));
-    const w = Math.round(baseWidth() * scale);
-    canvas.style.width = `${w}px`;
-    zoomPct.textContent = `${Math.round(scale * 100)}%`;
-    zoomOutBtn.disabled = scale <= 1.001;
-    zoomInBtn.disabled = scale >= MAX_SCALE - 0.001;
-    zoomResetBtn.disabled = scale <= 1.001;
-    scheduleLayout();
-    return w;
-  }
-
-  function zoomAt(next, px = scroller.clientWidth / 2, py = scroller.clientHeight / 2) {
-    const w0 = canvas.offsetWidth || baseWidth();
-    const h0 = canvas.offsetHeight || 1;
-    const u = (scroller.scrollLeft + px) / w0;
-    const v = Math.max(0, Math.min(1, (scroller.scrollTop + py - canvas.offsetTop) / h0));
-    const w1 = setScale(next);
-    const md = curData?.[curMode];
-    const h1 = md ? w1 * (md.h / md.w) : h0 * (w1 / w0);
-    scroller.scrollLeft = Math.max(0, u * w1 - px);
-    scroller.scrollTop = Math.max(0, v * h1 - py);
-  }
-
-  function resetZoom() {
-    setScale(1);
-    scroller.scrollTo({ left: 0, top: 0, behavior: "smooth" });
-  }
-
-  // PC: mouse wheel / trackpad pinch zooms around cursor
-  scroller.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const r = scroller.getBoundingClientRect();
-    zoomAt(scale * wheelFactor(e, innerHeight), e.clientX - r.left, e.clientY - r.top);
-  }, { passive: false });
-
-  // PC: 2D mouse drag-to-pan
-  let drag = null;
-  let draggedAt = 0;
-  scroller.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
-    if (e.target.closest("button")) return;
-    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, sl0: scroller.scrollLeft, st0: scroller.scrollTop, moved: false };
-  });
-  scroller.addEventListener("pointermove", (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x0;
-    const dy = e.clientY - drag.y0;
-    if (!drag.moved && Math.hypot(dx, dy) > 4) {
-      drag.moved = true;
-      scroller.setPointerCapture(e.pointerId);
-      scroller.classList.add("is-panning");
-    }
-    if (drag.moved) {
-      scroller.scrollLeft = drag.sl0 - dx;
-      scroller.scrollTop = drag.st0 - dy;
-    }
-  });
-  const endDrag = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    if (drag.moved) {
-      draggedAt = Date.now();
-      scroller.classList.remove("is-panning");
-      try { scroller.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-    }
-    drag = null;
-  };
-  scroller.addEventListener("pointerup", endDrag);
-  scroller.addEventListener("pointercancel", endDrag);
-
-  // Double-click on empty drawing area toggles 1x <-> 2.8x zoom at pointer
-  canvas.addEventListener("dblclick", (e) => {
-    if (e.target.closest("button")) return;
-    const r = scroller.getBoundingClientRect();
-    zoomAt(scale < 1.8 ? 2.8 : 1, e.clientX - r.left, e.clientY - r.top);
-  });
-
-  // Mobile: two-finger pinch zoom anchored between the fingers (one finger pans natively)
-  let pinch = null;
-  let pinchEnded = 0;
-  const fingerInfo = (e) => {
-    const [a, b] = e.touches;
-    const r = scroller.getBoundingClientRect();
-    return {
-      d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
-      x: (a.clientX + b.clientX) / 2 - r.left,
-      y: (a.clientY + b.clientY) / 2 - r.top,
-    };
-  };
-  scroller.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 2) return;
-    const f = fingerInfo(e);
-    const w = canvas.offsetWidth || baseWidth();
-    const h0 = canvas.offsetHeight || 1;
-    pinch = {
-      d0: f.d, s0: scale,
-      u: (scroller.scrollLeft + f.x) / w,
-      v: Math.max(0, Math.min(1, (scroller.scrollTop + f.y - canvas.offsetTop) / h0)),
-    };
-  }, { passive: true });
-  scroller.addEventListener("touchmove", (e) => {
-    if (!pinch || e.touches.length !== 2) return;
-    e.preventDefault();
-    const f = fingerInfo(e);
-    const w1 = setScale(pinch.s0 * (f.d / pinch.d0));
-    const md = curData?.[curMode];
-    const h1 = md ? w1 * (md.h / md.w) : canvas.offsetHeight || 1;
-    scroller.scrollLeft = Math.max(0, pinch.u * w1 - f.x);
-    scroller.scrollTop = Math.max(0, pinch.v * h1 - f.y);
-  }, { passive: false });
-  const endPinch = (e) => { if (pinch && e.touches.length < 2) { pinch = null; pinchEnded = Date.now(); } };
-  scroller.addEventListener("touchend", endPinch);
-  scroller.addEventListener("touchcancel", endPinch);
-  scroller.addEventListener("gesturestart", (e) => e.preventDefault());
-  canvas.addEventListener("click", (e) => {
-    if (Date.now() - pinchEnded < 350) { e.stopPropagation(); e.preventDefault(); }
-  }, true);
-
-  // Clicking directly on any fixture dot on the drawing selects its circuit
-  canvas.addEventListener("click", (e) => {
-    if (Date.now() - draggedAt < 250 || Date.now() - pinchEnded < 350) return;
-    if (e.target.closest("button")) return;
-    if (!curData) return;
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
-    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
-    const hit = findNearestCircuit(curData[curMode]?.circuits ?? [], xPct, yPct);
-    if (hit) selectCircuit(hit, { scrollMap: false, autoZoom: false });
-  });
-
-  function findNearestCircuit(circuits, xPct, yPct) {
-    const md = curData?.[curMode];
-    const ar = md ? md.h / md.w : 0.3;
-    // Tighter hit radius when zoomed in, comfortable when zoomed out
-    const maxD = (3.0 / Math.sqrt(scale)) ** 2;
-    let best = null;
-    let bestD = maxD;
-    for (const c of circuits) {
-      const dl = (c.x - xPct) ** 2 + ((c.y - yPct) * ar * 2.5) ** 2;
-      if (dl < bestD) { bestD = dl; best = c; }
-      for (const [fx, fy] of c.pts ?? []) {
-        const df = (fx - xPct) ** 2 + ((fy - yPct) * ar * 2.5) ** 2;
-        if (df < bestD) { bestD = df; best = c; }
+  const cad = new CadFloorCanvas(stage, tooltip, {
+    onSelectCircuit: (c) => selectCircuit(c, { scrollMap: false, autoZoom: false }),
+    onSelectPanel: (pid) => selectPanel(pid, { scrollMap: false }),
+    onSelectUnlinked: (u) => selectUnlinked(u),
+    onClearSelection: () => clearSelection(),
+    onViewChange: ({ zoomPct: pctVal, zoomFactor, shownLabels, totalLabels }) => {
+      zoomPct.textContent = `${pctVal}%`;
+      zoomOutBtn.disabled = zoomFactor <= 1.01;
+      zoomInBtn.disabled = zoomFactor >= 11.99;
+      zoomResetBtn.disabled = zoomFactor <= 1.01;
+      if (!cad.layers.labels) {
+        visHint.textContent = "회로명 숨김";
+      } else if (!totalLabels) {
+        visHint.textContent = "";
+      } else if (shownLabels < totalLabels) {
+        visHint.textContent = `회로 ${shownLabels}/${totalLabels}`;
+      } else {
+        visHint.textContent = `전체 ${totalLabels}회로`;
       }
-    }
-    return best;
-  }
-
-  function centrePct(xPct, yPct = 50, { ensureZoom = 0, behavior = "smooth" } = {}) {
-    if (ensureZoom && scale < ensureZoom) setScale(ensureZoom);
-    const w = canvas.offsetWidth || Math.round(baseWidth() * scale);
-    const md = curData?.[curMode];
-    const h0 = md ? w * (md.h / md.w) : canvas.offsetHeight || 1;
-    const left = (xPct / 100) * w - scroller.clientWidth / 2;
-    const top = (yPct / 100) * h0 - scroller.clientHeight / 2;
-    scroller.scrollTo({ left: Math.max(0, left), top: Math.max(0, top), behavior });
-  }
-
-  // ---- Collision-Free 2D Label Layout (zero overlap at every zoom level!)
-  let shownCktCount = 0;
-  let totalCktCount = 0;
-
-  function paintVisHint() {
-    if (!showLabels) {
-      visHint.textContent = "회로명 숨김 (기구 클릭 가능)";
-      return;
-    }
-    if (!totalCktCount) {
-      visHint.textContent = "";
-      return;
-    }
-    if (shownCktCount < totalCktCount) {
-      visHint.textContent = `회로 ${shownCktCount}/${totalCktCount} 표시 · 확대 시 전체 표시`;
-    } else {
-      visHint.textContent = `회로 ${totalCktCount}개 전체 표시`;
-    }
-  }
-
-  function layoutLabels() {
-    if (!curData) return;
-    const cw = canvas.offsetWidth;
-    const ch = canvas.offsetHeight;
-    if (!cw || !ch) return;
-
-    const placed = []; // [x0, y0, x1, y1] in canvas pixels
-    const padX = 5;
-    const padY = 4;
-
-    const overlaps = (x0, y0, x1, y1) => {
-      for (let i = 0; i < placed.length; i += 1) {
-        const b = placed[i];
-        if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return true;
-      }
-      return false;
-    };
-
-    const panelEls = [...markersLayer.querySelectorAll(".ef-panel")];
-    const cktEls = [...markersLayer.querySelectorAll(".ef-ckt")];
-    totalCktCount = cktEls.length;
-    shownCktCount = 0;
-
-    // 1) Selected circuit & hit panel ALWAYS placed first
-    const priorityEls = [];
-    for (const el of cktEls) if (el.classList.contains("is-found")) priorityEls.push(el);
-    for (const el of panelEls) if (el.classList.contains("is-hit")) priorityEls.push(el);
-
-    for (const el of priorityEls) {
-      el.classList.remove("is-crowded");
-      el.style.setProperty("--nx", "0px");
-      el.style.setProperty("--ny", "0px");
-      const cx = (Number(el.dataset.x) / 100) * cw;
-      const cy = (Number(el.dataset.y) / 100) * ch;
-      const bw = Math.max(26, el.offsetWidth || el.textContent.length * 6.5 + 10);
-      const bh = Math.max(15, el.offsetHeight || 16);
-      placed.push([cx - bw / 2 - padX, cy - bh / 2 - padY, cx + bw / 2 + padX, cy + bh / 2 + padY]);
-      if (el.classList.contains("ef-ckt")) shownCktCount += 1;
-    }
-
-    // 2) Panel badges (spread cleanly with local nudges)
-    const nudges = [[0, 0], [0, -16], [0, 16], [28, 0], [-28, 0]];
-    for (const el of panelEls) {
-      if (el.classList.contains("is-hit")) continue;
-      const cx = (Number(el.dataset.x) / 100) * cw;
-      const cy = (Number(el.dataset.y) / 100) * ch;
-      const bw = Math.max(34, el.textContent.length * 6.2 + 12);
-      const bh = 17;
-      let ok = false;
-      for (const [nx, ny] of nudges) {
-        const x0 = cx + nx - bw / 2 - padX;
-        const y0 = cy + ny - bh / 2 - padY;
-        const x1 = cx + nx + bw / 2 + padX;
-        const y1 = cy + ny + bh / 2 + padY;
-        if (!overlaps(x0, y0, x1, y1)) {
-          placed.push([x0, y0, x1, y1]);
-          el.style.setProperty("--nx", `${nx}px`);
-          el.style.setProperty("--ny", `${ny}px`);
-          el.classList.remove("is-crowded");
-          ok = true;
-          break;
-        }
-      }
-      if (!ok) el.classList.add("is-crowded");
-    }
-
-    // 3) Circuit badges sorted by fixture count desc (major circuits first at low zoom, all appear on zoom-in)
-    const restCkts = cktEls.filter((el) => !el.classList.contains("is-found"));
-    restCkts.sort((a, b) => Number(b.dataset.n || 0) - Number(a.dataset.n || 0));
-
-    for (const el of restCkts) {
-      const cx = (Number(el.dataset.x) / 100) * cw;
-      const cy = (Number(el.dataset.y) / 100) * ch;
-      const bw = Math.max(24, el.textContent.length * 5.8 + 9);
-      const bh = 15;
-      let ok = false;
-      for (const [nx, ny] of nudges) {
-        const x0 = cx + nx - bw / 2 - padX;
-        const y0 = cy + ny - bh / 2 - padY;
-        const x1 = cx + nx + bw / 2 + padX;
-        const y1 = cy + ny + bh / 2 + padY;
-        if (!overlaps(x0, y0, x1, y1)) {
-          placed.push([x0, y0, x1, y1]);
-          el.style.setProperty("--nx", `${nx}px`);
-          el.style.setProperty("--ny", `${ny}px`);
-          el.classList.remove("is-crowded");
-          shownCktCount += 1;
-          ok = true;
-          break;
-        }
-      }
-      if (!ok) el.classList.add("is-crowded");
-    }
-
-    paintVisHint();
-  }
+    },
+  });
 
   function paintFloorBar() {
     if (!indexData) return;
@@ -421,140 +140,42 @@ export function renderElecMap(section) {
 
   function paintLegend() {
     const howto = matchMedia("(pointer: coarse)").matches
-      ? "두 손가락 확대·축소 · 기구/회로 탭하여 차단기 확인"
-      : "마우스 휠 확대·축소 · 드래그 이동 · 기구/회로 클릭";
-    if (curMode === "light") {
-      legend.replaceChildren(
-        h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-normal", "aria-hidden": "true" }), "일반전등"),
-        h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-emerg", "aria-hidden": "true" }), "비상전등"),
-        h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
-        h("span", { class: "map-howto" }, howto));
-    } else {
-      legend.replaceChildren(
-        h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-power", "aria-hidden": "true" }), "전열·콘센트"),
-        h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
-        h("span", { class: "map-howto" }, howto));
-    }
-  }
-
-  function paintCanvas() {
-    if (!curData) return;
-    const md = curData[curMode];
-    canvas.style.aspectRatio = `${md.w} / ${md.h}`;
-    overlaySvg.setAttribute("viewBox", `0 0 ${md.w} ${md.h}`);
-    floorImg.src = md.src;
-    floorImg.alt = `${curData.name} ${curMode === "light" ? "전등" : "전열"} 평면도`;
-
-    const modeCls = curMode === "light" ? "is-light" : "is-power";
-    const panelNodes = curData.panels
-      .filter((p) => p.x != null && p.y != null && p.floorCode === curData.code)
-      .slice(0, 48)
-      .map((p) => h("button", {
-        type: "button",
-        class: `ef-panel${p.kind === "비상" ? " is-emerg" : ""}${panelHighlight && p.id === selectedPanelId ? " is-hit" : ""}`,
-        style: `left:${p.x}%;top:${p.y}%`,
-        dataset: { panel: p.id, x: String(p.x), y: String(p.y) },
-        "aria-label": `분전반 ${p.name} (${p.loc})`,
-        onClick: (e) => {
-          e.stopPropagation();
-          selectPanel(p.id, { scrollMap: false });
-        },
-      }, p.name));
-
-    const cktNodes = md.circuits.map((c) => {
-      const kCls = c.kind === "비상전등" ? "is-emerg" : (c.kind === "전열" ? "is-power" : "is-normal");
-      const hit = selectedCkt && selectedCkt.id === c.id;
-      return h("button", {
-        type: "button",
-        class: `ef-ckt ${kCls} ${modeCls}${hit ? " is-found" : ""}`,
-        style: `left:${c.x}%;top:${c.y}%`,
-        dataset: { ckt: c.id, panel: c.panel || "", x: String(c.x), y: String(c.y), n: String(c.n || 0) },
-        title: c.pName ? `${c.id} → ${c.pFloor} ${c.pName}${c.slot ? ` ${c.side} ${c.slot}번` : ""}` : c.id,
-        "aria-label": `회로 ${c.id}${c.pName ? `, ${c.pFloor} ${c.pName}` : ""}`,
-        onClick: (e) => {
-          e.stopPropagation();
-          selectCircuit(c, { scrollMap: false, autoZoom: false });
-        },
-      }, c.id);
-    });
-
-    markersLayer.replaceChildren(...panelNodes, ...cktNodes);
-    markersLayer.classList.toggle("is-labels-off", !showLabels);
-    paintOverlay();
-    scheduleLayout();
-  }
-
-  function paintOverlay() {
-    overlaySvg.replaceChildren();
-    const hasFocus = Boolean(selectedCkt || (panelHighlight && selectedPanelId));
-    markersLayer.classList.toggle("has-focus", hasFocus);
-    for (const el of markersLayer.querySelectorAll(".ef-ckt.is-panel-match")) {
-      el.classList.remove("is-panel-match");
-    }
-    if (!curData) return;
-    const md = curData[curMode];
-    const sx = (p) => (p / 100) * md.w;
-    const sy = (p) => (p / 100) * md.h;
-
-    if (selectedCkt) {
-      const pts = (selectedCkt.pts && selectedCkt.pts.length)
-        ? selectedCkt.pts
-        : [[selectedCkt.x, selectedCkt.y]];
-
-      // Soft decoder-style dashed sky-blue bounding zone around the circuit's fixtures
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const [fx, fy] of pts) {
-        const x = sx(fx), y = sy(fy);
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-      if (Number.isFinite(minX)) {
-        const pad = 20;
-        overlaySvg.append(svgEl("rect", {
-          x: Math.max(2, minX - pad),
-          y: Math.max(2, minY - pad),
-          width: Math.max(pad * 2, maxX - minX + pad * 2),
-          height: Math.max(pad * 2, maxY - minY + pad * 2),
-          rx: 10,
-          class: "ef-zone-box",
-        }));
-      }
-
-      const panelObj = curData.panels.find((p) => p.id === selectedCkt.panel);
-      if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === curData.code) {
-        overlaySvg.append(svgEl("line", {
-          x1: sx(panelObj.x), y1: sy(panelObj.y), x2: sx(selectedCkt.x), y2: sy(selectedCkt.y),
-          class: "ef-trace",
-        }));
-      }
-      for (const [fx, fy] of pts) {
-        const cx = sx(fx), cy = sy(fy);
-        overlaySvg.append(svgEl("circle", { cx, cy, r: 10, class: "ef-fx-ripple" }));
-        overlaySvg.append(svgEl("circle", { cx, cy, r: 7.5, class: "ef-fx-hit" }));
-      }
-    } else if (panelHighlight && selectedPanelId) {
-      const panelObj = curData.panels.find((p) => p.id === selectedPanelId);
-      for (const el of markersLayer.querySelectorAll(`.ef-ckt[data-panel="${CSS.escape(selectedPanelId)}"]`)) {
-        el.classList.add("is-panel-match");
-      }
-      for (const c of md.circuits) {
-        if (c.panel !== selectedPanelId) continue;
-        if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === curData.code) {
-          overlaySvg.append(svgEl("line", {
-            x1: sx(panelObj.x), y1: sy(panelObj.y), x2: sx(c.x), y2: sy(c.y),
-            class: "ef-trace is-soft",
-          }));
-        }
-        for (const [fx, fy] of c.pts ?? []) {
-          overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 7, class: "ef-fx-hit is-soft" }));
-        }
-      }
-    }
+      ? "두 손가락 확대·축소 · 기구/배선 탭하여 차단기 확인"
+      : "휠 확대(최대 1200%) · 드래그 이동 · 기구/배선 클릭";
+    const items = curMode === "light"
+      ? [
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-normal", "aria-hidden": "true" }), "일반전등"),
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-emerg", "aria-hidden": "true" }), "비상전등"),
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-unlinked", "aria-hidden": "true" }), "미연결"),
+        ]
+      : [
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-power", "aria-hidden": "true" }), "전열·콘센트"),
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-unlinked", "aria-hidden": "true" }), "미연결"),
+        ];
+    legend.replaceChildren(...items, h("span", { class: "map-howto" }, howto));
   }
 
   function paintInfoCard() {
+    if (selectedUnlinked) {
+      const u = selectedUnlinked;
+      const kindTxt = u[5] === 1 ? "비상전등" : u[5] === 2 ? "전열" : "일반전등";
+      infoCard.hidden = false;
+      infoCard.replaceChildren(
+        h("p", { class: "brk-title" },
+          `${u[4]}`,
+          h("span", {}, ` · ${kindTxt} (미연결 기구)`),
+          h("span", { class: "brk-year" }, curData?.name || "")),
+        h("ul", { class: "brk-list" },
+          h("li", {},
+            h("div", { class: "brk ef-brk-card is-unlinked" },
+              h("span", { class: "brk-core is-unlinked" }, "미연결"),
+              h("span", { class: "brk-main" }, h("b", {}, "원본 DWG 회로 표기 없음")),
+              h("span", { class: "brk-sub" }, "원본 도면에서 이 기구에 연결된 배선이나 회로번호 텍스트가 없어 오연결 방지를 위해 별도 구분 표시합니다.")))));
+      return;
+    }
+
     if (!selectedCkt) {
       infoCard.hidden = true;
       infoCard.replaceChildren();
@@ -583,8 +204,8 @@ export function renderElecMap(section) {
             class: "brk ef-brk-card", type: "button",
             "aria-label": hasBreaker ? `${c.pFloor} ${c.pName} ${breakerPos} 위치 보기` : `회로 ${c.id} 위치 보기`,
             onClick: () => {
-              if (panelObj && panelObj.x != null) centrePct(panelObj.x, panelObj.y, { ensureZoom: 2.2 });
-              else centrePct(c.x, c.y, { ensureZoom: 2.2 });
+              if (panelObj && panelObj.x != null) cad.focusPoint(panelObj.x, panelObj.y, { minZoom: 3.0 });
+              else cad.focusCircuit(c, { autoZoom: true });
             },
           },
           h("span", { class: `brk-core${c.pKind === "비상" ? " is-emerg" : ""}` }, c.pFloor || curData.name),
@@ -596,48 +217,63 @@ export function renderElecMap(section) {
             [subParts.join(" · "), c.sum ? `연결 기구: ${c.sum}` : (c.n ? `연결 기구 ${c.n}개` : "")].filter(Boolean).join(" / "))))));
   }
 
+  function statusSummary() {
+    if (!curData) return;
+    const md = curData[curMode];
+    const modeTxt = curMode === "light" ? "전등" : "전열";
+    const unlTxt = md.unlinkedFixtures ? ` (미연결 ${md.unlinkedFixtures}개 별도 표시)` : "";
+    result.textContent = `${curData.name} ${modeTxt} · 회로 ${md.circuits.length}개 · 연결 기구 ${md.linkedFixtures.toLocaleString("ko-KR")}/${md.fixtures.toLocaleString("ko-KR")}개${unlTxt}`;
+  }
+
+  function clearSelection() {
+    selectedCkt = null;
+    panelFocus = false;
+    selectedUnlinked = null;
+    cad.setSelection({});
+    paintInfoCard();
+    paintTable(false);
+    statusSummary();
+  }
+
+  function selectUnlinked(u) {
+    selectedCkt = null;
+    panelFocus = false;
+    selectedUnlinked = u;
+    result.textContent = `${curData.name} ${curMode === "light" ? "전등" : "전열"} · ${u[4]} (원본 DWG 미연결 기구)`;
+    cad.setSelection({ unlinked: u });
+    paintInfoCard();
+  }
+
   function selectCircuit(c, { scrollMap = true, autoZoom = true } = {}) {
     selectedCkt = c;
-    panelHighlight = true;
+    selectedUnlinked = null;
+    panelFocus = true;
     if (c.panel) selectedPanelId = c.panel;
     result.textContent = c.pName
       ? `${curData.name} ${curMode === "light" ? "전등" : "전열"} · 회로 ${c.id} → ${c.pFloor} ${c.pName}${c.slot ? ` ${c.side} ${c.slot}번` : ""}`
       : `${curData.name} ${curMode === "light" ? "전등" : "전열"} · 회로 ${c.id}`;
+    cad.setSelection({ cktId: c.id, panelId: selectedPanelId, panelFocus: true });
     paintInfoCard();
-    for (const el of markersLayer.querySelectorAll(".ef-ckt.is-found")) el.classList.remove("is-found");
-    const cktEl = markersLayer.querySelector(`.ef-ckt[data-ckt="${CSS.escape(c.id)}"]`);
-    if (cktEl) { void cktEl.offsetWidth; cktEl.classList.add("is-found"); }
-    for (const el of markersLayer.querySelectorAll(".ef-panel.is-hit")) el.classList.remove("is-hit");
-    if (selectedPanelId) {
-      const pEl = markersLayer.querySelector(`.ef-panel[data-panel="${CSS.escape(selectedPanelId)}"]`);
-      if (pEl) { void pEl.offsetWidth; pEl.classList.add("is-hit"); }
-    }
-    paintOverlay();
-    scheduleLayout();
     paintTable(true);
     if (scrollMap) {
-      scroller.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      centrePct(c.x, c.y, { ensureZoom: autoZoom ? 2.4 : 0 });
+      stage.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      cad.focusCircuit(c, { autoZoom });
     }
   }
 
   function selectPanel(panelId, { scrollMap = true } = {}) {
     selectedCkt = null;
+    selectedUnlinked = null;
     selectedPanelId = panelId;
-    panelHighlight = true;
+    panelFocus = true;
     const p = curData?.panels.find((x) => x.id === panelId);
     if (p) {
       result.textContent = `분전반 ${p.name} · ${p.loc} (${p.kind}, 상위 ${p.from || "—"}) · 차단기 ${p.rows.length}개`;
     }
+    cad.setSelection({ panelId, panelFocus: true });
     paintInfoCard();
-    for (const el of markersLayer.querySelectorAll(".ef-ckt.is-found")) el.classList.remove("is-found");
-    for (const el of markersLayer.querySelectorAll(".ef-panel.is-hit")) el.classList.remove("is-hit");
-    const pEl = markersLayer.querySelector(`.ef-panel[data-panel="${CSS.escape(panelId)}"]`);
-    if (pEl) { void pEl.offsetWidth; pEl.classList.add("is-hit"); }
-    paintOverlay();
-    scheduleLayout();
     paintTable(false);
-    if (scrollMap && p && p.x != null) centrePct(p.x, p.y, { ensureZoom: 2.0 });
+    if (scrollMap && p && p.x != null) cad.focusPoint(p.x, p.y, { minZoom: 2.6 });
   }
 
   function paintTable(scrollActiveTab = false) {
@@ -717,29 +353,29 @@ export function renderElecMap(section) {
     if (curData) {
       modeLightBtn.textContent = `전등 (${curData.light.circuits.length})`;
       modePowerBtn.textContent = `전열 (${curData.power.circuits.length})`;
+      const unl = curData[curMode].unlinkedFixtures || 0;
+      layerUnlinkedBtn.textContent = unl ? `미연결 (${unl})` : "미연결";
     }
   }
 
   function switchMode(nextMode, focusCktId = null) {
+    if (curMode === nextMode && !focusCktId) return;
     curMode = nextMode;
     selectedCkt = null;
-    panelHighlight = false;
+    selectedUnlinked = null;
+    panelFocus = false;
     updateModeButtons();
     paintFloorBar();
     paintLegend();
-    paintCanvas();
     paintInfoCard();
-    updateBoxHeight();
-    setScale(focusCktId ? Math.max(scale, 2.4) : 1);
-    if (focusCktId && curData) {
-      const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(focusCktId));
-      if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
-    }
-    scroller.scrollTo({ left: 0, top: 0 });
-    paintTable(false);
     if (curData) {
-      const md = curData[curMode];
-      result.textContent = `${curData.name} ${curMode === "light" ? "전등" : "전열"} 도면 · 기구 ${md.fixtures.toLocaleString("ko-KR")}개 · 회로 ${md.circuits.length}개`;
+      cad.setFloorMode(curData, curMode, { refit: !focusCktId });
+      if (focusCktId) {
+        const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(focusCktId));
+        if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
+      }
+      paintTable(false);
+      statusSummary();
     }
   }
 
@@ -748,9 +384,10 @@ export function renderElecMap(section) {
     curFloor = code;
     curMode = mode;
     selectedCkt = null;
-    panelHighlight = false;
+    selectedUnlinked = null;
+    panelFocus = false;
     paintFloorBar();
-    result.textContent = "도면을 불러오는 중…";
+    result.textContent = "DWG 벡터 도면을 불러오는 중…";
     try {
       let data = floorCache.get(code);
       if (!data) {
@@ -759,23 +396,28 @@ export function renderElecMap(section) {
         data = await res.json();
         floorCache.set(code, data);
       }
+      let archData = archCache.get(code);
+      if (!archData && data.arch) {
+        const aRes = await fetch(data.arch, { cache: "force-cache" });
+        if (aRes.ok) {
+          archData = await aRes.json();
+          archCache.set(code, archData);
+        }
+      }
       if (seq !== loadingSeq) return;
       curData = data;
       selectedPanelId = data.panels[0]?.id ?? "";
       updateModeButtons();
       paintLegend();
-      paintCanvas();
       paintInfoCard();
-      updateBoxHeight();
-      setScale(1);
-      scroller.scrollTo({ left: 0, top: 0 });
+      cad.setArchData(archData);
+      cad.setFloorMode(data, curMode, { refit: true });
       if (focusCktId) {
         const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(focusCktId));
         if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
       }
       paintTable(false);
-      const md = curData[curMode];
-      result.textContent = `${curData.name} ${curMode === "light" ? "전등" : "전열"} 도면 · 기구 ${md.fixtures.toLocaleString("ko-KR")}개 · 회로 ${md.circuits.length}개`;
+      statusSummary();
     } catch (err) {
       if (seq !== loadingSeq) return;
       result.textContent = `도면을 불러오지 못했어요 (${err.message})`;
@@ -845,17 +487,12 @@ export function renderElecMap(section) {
     input.blur();
   });
 
-  let fittedFor = -1;
-  const fit = () => {
-    if (section.hidden || !curData) return;
-    const bw = baseWidth();
-    if (bw === fittedFor) return;
-    fittedFor = bw;
-    updateBoxHeight();
-    setScale(scale);
+  // Refresh CAD canvas sizing when switching back into the 전등·전열 tab
+  section.fit = () => {
+    if (section.hidden) return;
+    cad._resize(false);
+    if (cad.getZoomFactor() <= 1.02) cad.fitToScreen(true);
   };
-  section.fit = fit;
-  window.addEventListener("resize", fit);
 
   (async () => {
     try {

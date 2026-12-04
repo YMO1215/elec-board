@@ -468,7 +468,7 @@ export function renderElecMap(section) {
         type: "button",
         class: `ef-ckt ${kCls} ${modeCls}${hit ? " is-found" : ""}`,
         style: `left:${c.x}%;top:${c.y}%`,
-        dataset: { ckt: c.id, x: String(c.x), y: String(c.y), n: String(c.n || 0) },
+        dataset: { ckt: c.id, panel: c.panel || "", x: String(c.x), y: String(c.y), n: String(c.n || 0) },
         title: c.pName ? `${c.id} → ${c.pFloor} ${c.pName}${c.slot ? ` ${c.side} ${c.slot}번` : ""}` : c.id,
         "aria-label": `회로 ${c.id}${c.pName ? `, ${c.pFloor} ${c.pName}` : ""}`,
         onClick: (e) => {
@@ -486,12 +486,42 @@ export function renderElecMap(section) {
 
   function paintOverlay() {
     overlaySvg.replaceChildren();
+    const hasFocus = Boolean(selectedCkt || (panelHighlight && selectedPanelId));
+    markersLayer.classList.toggle("has-focus", hasFocus);
+    for (const el of markersLayer.querySelectorAll(".ef-ckt.is-panel-match")) {
+      el.classList.remove("is-panel-match");
+    }
     if (!curData) return;
     const md = curData[curMode];
     const sx = (p) => (p / 100) * md.w;
     const sy = (p) => (p / 100) * md.h;
 
     if (selectedCkt) {
+      const pts = (selectedCkt.pts && selectedCkt.pts.length)
+        ? selectedCkt.pts
+        : [[selectedCkt.x, selectedCkt.y]];
+
+      // Soft decoder-style dashed sky-blue bounding zone around the circuit's fixtures
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const [fx, fy] of pts) {
+        const x = sx(fx), y = sy(fy);
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      if (Number.isFinite(minX)) {
+        const pad = 20;
+        overlaySvg.append(svgEl("rect", {
+          x: Math.max(2, minX - pad),
+          y: Math.max(2, minY - pad),
+          width: Math.max(pad * 2, maxX - minX + pad * 2),
+          height: Math.max(pad * 2, maxY - minY + pad * 2),
+          rx: 10,
+          class: "ef-zone-box",
+        }));
+      }
+
       const panelObj = curData.panels.find((p) => p.id === selectedCkt.panel);
       if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === curData.code) {
         overlaySvg.append(svgEl("line", {
@@ -499,12 +529,16 @@ export function renderElecMap(section) {
           class: "ef-trace",
         }));
       }
-      for (const [fx, fy] of selectedCkt.pts ?? []) {
-        overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 10, class: "ef-fx-hit" }));
+      for (const [fx, fy] of pts) {
+        const cx = sx(fx), cy = sy(fy);
+        overlaySvg.append(svgEl("circle", { cx, cy, r: 10, class: "ef-fx-ripple" }));
+        overlaySvg.append(svgEl("circle", { cx, cy, r: 7.5, class: "ef-fx-hit" }));
       }
-      overlaySvg.append(svgEl("circle", { cx: sx(selectedCkt.x), cy: sy(selectedCkt.y), r: 15, class: "ef-ckt-ring" }));
     } else if (panelHighlight && selectedPanelId) {
       const panelObj = curData.panels.find((p) => p.id === selectedPanelId);
+      for (const el of markersLayer.querySelectorAll(`.ef-ckt[data-panel="${CSS.escape(selectedPanelId)}"]`)) {
+        el.classList.add("is-panel-match");
+      }
       for (const c of md.circuits) {
         if (c.panel !== selectedPanelId) continue;
         if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === curData.code) {
@@ -514,7 +548,7 @@ export function renderElecMap(section) {
           }));
         }
         for (const [fx, fy] of c.pts ?? []) {
-          overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 8, class: "ef-fx-hit is-soft" }));
+          overlaySvg.append(svgEl("circle", { cx: sx(fx), cy: sy(fy), r: 7, class: "ef-fx-hit is-soft" }));
         }
       }
     }

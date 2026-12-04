@@ -4216,34 +4216,47 @@ dialog.cal.account > .cal-inner .modal-head {
   display: none;
 }
 
-.ef-trace {
-  stroke: #16a34a;
-  stroke-width: 4.5;
-  stroke-dasharray: 12 7;
+.ef-zone-box {
+  fill: rgba(56, 189, 248, 0.065);
+  stroke: rgba(14, 165, 233, 0.58);
+  stroke-width: 2.2;
+  stroke-dasharray: 8 5;
   stroke-linecap: round;
-  opacity: 0.95;
 }
-.ef-trace.is-soft { opacity: 0.45; stroke-width: 3.2; }
+.ef-trace {
+  stroke: rgba(14, 165, 233, 0.54);
+  stroke-width: 2.5;
+  stroke-dasharray: 9 6;
+  stroke-linecap: round;
+}
+.ef-trace.is-soft { opacity: 0.34; stroke-width: 2; }
+.ef-fx-ripple {
+  fill: none;
+  stroke: rgba(56, 189, 248, 0.78);
+  stroke-width: 2.2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ef-ripple 2.3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
 .ef-fx-hit {
-  fill: rgba(255, 204, 0, 0.85);
-  stroke: #e11d48;
-  stroke-width: 3.5;
-  animation: ef-pulse 1.1s ease-in-out infinite;
+  fill: rgba(56, 189, 248, 0.34);
+  stroke: rgba(14, 165, 233, 0.88);
+  stroke-width: 2;
+  animation: ef-breathe 2.3s ease-in-out infinite;
 }
 .ef-fx-hit.is-soft {
-  fill: rgba(52, 199, 89, 0.65);
-  stroke: #15803d;
-  stroke-width: 3;
+  fill: rgba(56, 189, 248, 0.22);
+  stroke: rgba(14, 165, 233, 0.62);
+  stroke-width: 1.8;
   animation: none;
 }
-.ef-ckt-ring {
-  fill: rgba(255, 204, 0, 0.3);
-  stroke: #ff3b30;
-  stroke-width: 4;
+@keyframes ef-ripple {
+  0% { transform: scale(0.85); opacity: 0.78; }
+  100% { transform: scale(2.45); opacity: 0; }
 }
-@keyframes ef-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+@keyframes ef-breathe {
+  0%, 100% { opacity: 0.92; }
+  50% { opacity: 0.52; }
 }
 
 .ef-panel {
@@ -4274,11 +4287,15 @@ dialog.cal.account > .cal-inner .modal-head {
 }
 .ef-panel.is-hit {
   z-index: 9;
-  border: 2px solid #16a34a;
-  background: #16a34a;
+  border: 1.5px solid #34d399;
+  background: rgba(16, 185, 129, 0.9);
   color: #fff;
-  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.32);
-  animation: ef-blink 0.55s steps(1, end) 6;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.28), 0 0 0 3px rgba(52, 211, 153, 0.24);
+  animation: ef-halo-green 2.4s ease-in-out infinite;
+}
+@keyframes ef-halo-green {
+  0%, 100% { box-shadow: 0 2px 10px rgba(16, 185, 129, 0.26), 0 0 0 3px rgba(52, 211, 153, 0.22); }
+  50% { box-shadow: 0 2px 14px rgba(16, 185, 129, 0.36), 0 0 0 6px rgba(52, 211, 153, 0.08); }
 }
 
 .ef-ckt {
@@ -4319,18 +4336,26 @@ dialog.cal.account > .cal-inner .modal-head {
 }
 .ef-ckt.is-emerg:hover { background: #be123c; color: #fff; }
 .ef-ckt.is-power:hover { background: #0f766e; color: #fff; }
+.ef-markers.has-focus .ef-ckt:not(.is-found):not(.is-panel-match),
+.ef-markers.has-focus .ef-panel:not(.is-hit) {
+  opacity: 0.36;
+  transition: opacity 0.18s var(--ease);
+}
+.ef-markers.has-focus .ef-ckt:hover,
+.ef-markers.has-focus .ef-panel:hover {
+  opacity: 1;
+}
 .ef-ckt.is-found {
   z-index: 10;
-  background: #ffcc00;
-  color: #111827;
-  border-color: #ff3b30;
-  outline: 2.5px solid #ff3b30;
-  outline-offset: 1px;
-  animation: ef-blink 0.55s steps(1, end) 6;
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  border: 1.5px solid #38bdf8;
+  box-shadow: 0 2px 10px rgba(14, 165, 233, 0.28), 0 0 0 3px rgba(56, 189, 248, 0.22);
+  animation: ef-halo-sky 2.4s ease-in-out infinite;
 }
-@keyframes ef-blink {
-  0% { transform: translate(calc(-50% + var(--nx, 0px)), calc(-50% + var(--ny, 0px))) scale(1.25); }
-  50% { transform: translate(calc(-50% + var(--nx, 0px)), calc(-50% + var(--ny, 0px))) scale(1); }
+@keyframes ef-halo-sky {
+  0%, 100% { box-shadow: 0 2px 10px rgba(14, 165, 233, 0.26), 0 0 0 3px rgba(56, 189, 248, 0.22); }
+  50% { box-shadow: 0 2px 14px rgba(14, 165, 233, 0.38), 0 0 0 6px rgba(56, 189, 248, 0.07); }
 }
 
 .ef-dot {
@@ -4368,5 +4393,5 @@ dialog.cal.account > .cal-inner .modal-head {
   .ef-pt-who { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ef-ckt.is-found, .ef-panel.is-hit, .ef-fx-hit { animation: none; }
+  .ef-ckt.is-found, .ef-panel.is-hit, .ef-fx-hit, .ef-fx-ripple { animation: none; }
 }

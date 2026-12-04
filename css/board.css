@@ -1882,9 +1882,14 @@ iframe.jn-print { position: fixed; right: 0; bottom: 0; width: 0; height: 0; bor
 .trash-note { padding: 0; }
 @media (max-width: 560px) {
   .done-head h2 { font-size: 21px; line-height: 28px; }
-  /* text gets the whole width; the buttons sit on the line under it */
-  .done-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 6px; }
-  .done-actions { grid-column: 2; justify-self: end; margin-top: -2px; }
+  /* the trash list keeps the buttons on their own line under the text (its buttons are wider) */
+  .trash-card .done-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 6px; }
+  .trash-card .done-actions { grid-column: 2; justify-self: end; margin-top: -2px; }
+  /* 완료: one line per task — ✓ · text · 되돌리기 · ✕ — so a long list needs far less scrolling */
+  .done-card:not(.trash-card) .done-row { align-items: center; gap: 8px; padding: 6px 0; }
+  .done-card:not(.trash-card) .done-actions { margin: 0; }
+  .done-card:not(.trash-card) .done-text { line-height: 20px; }
+  .done-card:not(.trash-card) .done-actions .text-btn { padding: 0 6px; }
 }
 
 /* ---- 경매장 */

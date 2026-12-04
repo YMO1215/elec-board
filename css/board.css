@@ -686,13 +686,15 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     border: 0.5px solid var(--separator);
     box-shadow: var(--shadow-float);
     opacity: 0;
+    pointer-events: none;
     transform: translateY(-3px) scale(0.98);
     transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
   }
-  /* a mouse click on a card always hovers it first, so the toolbar is already showing;
-     :active keeps it put while pressed (hover can lag after scrolling), so the release lands on the button */
-  .note:hover .note-tools, .note:focus-within .note-tools, .note:active .note-tools, .note[data-leaving] .note-tools {
+  /* show only while hovering the card, pressing it, or keyboard-focusing a tool inside it
+     (clicking ⌄ / inputs inside the card must not pin the hover toolbar open after the mouse leaves) */
+  .note:hover .note-tools, .note-tools:has(:focus-visible), .note:active .note-tools, .note[data-leaving] .note-tools {
     opacity: 1;
+    pointer-events: auto;
     transform: none;
   }
   .note .tool:hover { background: var(--fill); }
@@ -2784,7 +2786,7 @@ button.app-name:not(:disabled):hover { background: var(--card-surface); }
   transition: opacity 0.2s var(--ease);
 }
 .note:hover,
-.note:focus-within {
+.note:has(input:focus, textarea:focus) {
   z-index: 4;
   background: var(--bg-card-hover);
   border-color: var(--border-strong);

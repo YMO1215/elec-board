@@ -202,8 +202,13 @@ export function openAccount(me, {
   }
 
   /**
-   * 로그인 유지 시간: compact dropdown + optional custom input instead of 9 wrapping pill buttons.
+   * 로그인 유지 시간: custom V2 hairline dropdown (avoids ugly OS-native <select> popups).
    */
+  let openMenu = null;
+  const closeMenu = () => { openMenu?.remove(); openMenu = null; };
+  dialog.addEventListener("close", closeMenu);
+  dialog.addEventListener("scroll", closeMenu, { passive: true });
+
   function sessionPicker(u) {
     const cur = Number.isInteger(u.sessionMin) ? u.sessionMin : null;
     const set = (sessionMin, label) => update(u, { sessionMin }, `${u.name}의 로그인 유지 시간을 ${label}${label.endsWith("일") ? "로" : "으로"} 바꿨어요` + (u.id === me.id ? "" : " — 그 사람은 다시 로그인하면 적용돼요"));
@@ -215,18 +220,66 @@ export function openAccount(me, {
       if (!Number.isInteger(n) || n < 1 || n > MAX_SESSION_MIN) { toast(`1 ~ ${MAX_SESSION_MIN} 사이의 분 단위 숫자를 입력하세요.`); return; }
       set(n, minutesText(n));
     };
-    const defLabel = u.admin ? "기본 (10분 미사용)" : "기본 (30일)";
-    const select = h("select", { class: "acct-select", "aria-label": `${u.name}의 로그인 유지 시간` },
-      h("option", { value: "", selected: cur === null }, defLabel),
-      ...choices.map((m) => h("option", { value: String(m), selected: cur === m }, minutesText(m))));
-    select.addEventListener("change", () => {
-      if (!select.value) { set(null, "기본"); return; }
-      const m = Number(select.value);
-      set(m, minutesText(m));
-    });
-    return [h("span", { class: "acct-lanes-label" }, "로그인 유지"), h("div", { class: "acct-lanes" },
-      select,
-      h("button", { class: "acct-link", type: "button", onClick: custom }, "직접 입력"))];
+    const defLabel = u.admin ? "기본 (10분)" : "기본 (30일)";
+    const currentText = cur === null ? defLabel : minutesText(cur);
+
+    const trigger = h("button", {
+      class: "acct-dd-btn", type: "button", "aria-haspopup": "listbox", "aria-expanded": "false",
+      "aria-label": `${u.name}의 로그인 유지 시간: ${currentText}`,
+      onClick: (e) => {
+        e.stopPropagation();
+        if (openMenu && openMenu._for === trigger) { closeMenu(); trigger.setAttribute("aria-expanded", "false"); return; }
+        closeMenu();
+        const item = (label, active, onPick, sub = "") => h("button", {
+          class: `acct-dd-item${active ? " is-active" : ""}`, type: "button", role: "option", "aria-selected": String(active),
+          onClick: () => { closeMenu(); onPick(); },
+        }, h("span", { class: "acct-dd-lbl" }, label, sub ? h("small", {}, sub) : null),
+        active ? icon("check", 14) : null);
+
+        const menu = h("div", { class: "acct-dd-menu", role: "listbox", "aria-label": "로그인 유지 시간 선택" },
+          item(u.admin ? "기본" : "기본", cur === null, () => (cur === null ? null : set(null, "기본")), u.admin ? "10분 미사용" : "30일"),
+          h("div", { class: "acct-dd-sep", role: "separator" }),
+          ...choices.map((m) => item(minutesText(m), cur === m, () => (cur === m ? null : set(m, minutesText(m))))),
+          h("div", { class: "acct-dd-sep", role: "separator" }),
+          item("직접 입력…", false, custom));
+
+        menu._for = trigger;
+        openMenu = menu;
+        trigger.setAttribute("aria-expanded", "true");
+        dialog.append(menu);
+
+        // Position cleanly right below (or above if near viewport bottom)
+        const r = trigger.getBoundingClientRect();
+        const mh = menu.offsetHeight || 240;
+        const mw = Math.max(menu.offsetWidth || 168, r.width);
+        const top = r.bottom + 4 + mh <= window.innerHeight - 12 ? r.bottom + 4 : Math.max(12, r.top - mh - 4);
+        const left = Math.min(r.left, window.innerWidth - mw - 12);
+        menu.style.top = `${Math.round(top)}px`;
+        menu.style.left = `${Math.round(Math.max(12, left))}px`;
+        menu.style.minWidth = `${Math.round(mw)}px`;
+
+        const dismiss = (ev) => {
+          if (menu.contains(ev.target) || trigger.contains(ev.target)) return;
+          closeMenu();
+          trigger.setAttribute("aria-expanded", "false");
+          document.removeEventListener("pointerdown", dismiss, true);
+          document.removeEventListener("keydown", onKey, true);
+        };
+        const onKey = (ev) => {
+          if (ev.key !== "Escape") return;
+          ev.stopPropagation();
+          closeMenu();
+          trigger.setAttribute("aria-expanded", "false");
+          trigger.focus();
+          document.removeEventListener("pointerdown", dismiss, true);
+          document.removeEventListener("keydown", onKey, true);
+        };
+        document.addEventListener("pointerdown", dismiss, true);
+        document.addEventListener("keydown", onKey, true);
+      },
+    }, h("span", {}, currentText), icon("chevron-down", 13));
+
+    return [h("span", { class: "acct-lanes-label" }, "로그인 유지"), h("div", { class: "acct-lanes" }, trigger)];
   }
 
   /** 검침일지 tab (PC only): always for a 최고 관리자, otherwise only when granted here. */

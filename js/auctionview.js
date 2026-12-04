@@ -20,7 +20,9 @@ export function breakersOf(n, list = BREAKERS) {
   return list.filter((b) => b.n === n);
 }
 
-const MAP_WIDTH = 1320; // fixed readable width (px): pan sideways on both phones and PC without zooming
+const MAP_WIDTH_PC = 1320; // PC: fixed readable width (px), pan sideways without zooming
+const MAP_WIDTH_MOB = 840; // phones: shorter vertical height (~330px) so 분전반 차단기표 peeks into view for easy scrolling
+const mapTargetWidth = (boxW) => Math.max(boxW || 0, matchMedia("(max-width: 680px)").matches ? MAP_WIDTH_MOB : MAP_WIDTH_PC);
 const SUGGEST = 8;
 
 /** "  127번 " -> "127" (digits only, no leading zeros), "" when there is no number. */
@@ -58,7 +60,7 @@ export function renderAuctionMap(section) {
     placeholder: "중도매인 번호 (예: 127)", "aria-label": "중도매인 번호 검색", maxlength: "6",
   });
 
-  const canvas = h("div", { class: "map-canvas", style: `width: ${MAP_WIDTH}px; aspect-ratio: ${FLOOR.width} / ${FLOOR.height}` },
+  const canvas = h("div", { class: "map-canvas", style: `width: ${mapTargetWidth(0)}px; aspect-ratio: ${FLOOR.width} / ${FLOOR.height}` },
     h("img", { class: "map-floor", src: FLOOR.src, alt: "지상 1층 평면도", draggable: "false", decoding: "async" }),
     AREAS.map((a) => h("div", { class: `map-area is-${a.kind}`, style: pos(a), "aria-hidden": "true" }, h("span", {}, a.name))),
     CORES.map((c) => h("div", { class: "core-mark", style: pos(c), dataset: { core: c.core }, "aria-hidden": "true" },
@@ -204,10 +206,10 @@ export function renderAuctionMap(section) {
     input.blur(); // phones: drop the keyboard so the map is visible
   });
 
-  // Fixed readable size: fits wide screens or pans smoothly sideways on narrower PCs and phones.
+  // Fixed readable size: compact height on phones so the breaker table stays visible below; wider on PC.
   const fit = () => {
     if (section.hidden) return;
-    canvas.style.width = `${Math.max(scroller.clientWidth || 0, MAP_WIDTH)}px`;
+    canvas.style.width = `${mapTargetWidth(scroller.clientWidth)}px`;
   };
   requestAnimationFrame(fit);
   window.addEventListener("resize", fit);

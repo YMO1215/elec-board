@@ -3911,3 +3911,134 @@ dialog.cal.account .modal-head { margin: -14px -16px 0; padding: 12px 14px 10px 
   color: var(--tertiary-label);
 }
 .acct-custom-hint.is-err { color: var(--destructive); }
+
+/* ---- All popups / sheets: clip scrollbars strictly inside rounded corners + slim V2 scrollbar ---- */
+dialog.cal,
+dialog.sheet {
+  overflow: hidden;
+}
+dialog.cal[open],
+dialog.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.cal > .cal-inner,
+dialog.cal > .album-inner:not(.doc-shell),
+dialog.cal > .photo-inner,
+dialog.sheet > .sheet-inner {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+
+/* Slim, quiet scrollbars across every modal & dropdown (never spills outside rounded edges) */
+.cal-inner,
+.album-inner,
+.sheet-inner,
+.photo-inner,
+.doc-scroll,
+.doc-folders,
+.pe-list,
+.pe-view,
+.acct-dd-menu {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-gutter: stable;
+}
+.cal-inner::-webkit-scrollbar,
+.album-inner::-webkit-scrollbar,
+.sheet-inner::-webkit-scrollbar,
+.photo-inner::-webkit-scrollbar,
+.doc-scroll::-webkit-scrollbar,
+.doc-folders::-webkit-scrollbar,
+.pe-list::-webkit-scrollbar,
+.pe-view::-webkit-scrollbar,
+.acct-dd-menu::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.cal-inner::-webkit-scrollbar-track,
+.album-inner::-webkit-scrollbar-track,
+.sheet-inner::-webkit-scrollbar-track,
+.photo-inner::-webkit-scrollbar-track,
+.doc-scroll::-webkit-scrollbar-track,
+.doc-folders::-webkit-scrollbar-track,
+.pe-list::-webkit-scrollbar-track,
+.pe-view::-webkit-scrollbar-track,
+.acct-dd-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cal-inner::-webkit-scrollbar-thumb,
+.album-inner::-webkit-scrollbar-thumb,
+.sheet-inner::-webkit-scrollbar-thumb,
+.photo-inner::-webkit-scrollbar-thumb,
+.doc-scroll::-webkit-scrollbar-thumb,
+.doc-folders::-webkit-scrollbar-thumb,
+.pe-list::-webkit-scrollbar-thumb,
+.pe-view::-webkit-scrollbar-thumb,
+.acct-dd-menu::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+.cal-inner::-webkit-scrollbar-thumb:hover,
+.album-inner::-webkit-scrollbar-thumb:hover,
+.sheet-inner::-webkit-scrollbar-thumb:hover,
+.doc-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--tertiary-label);
+}
+
+/* Keep sticky modal header & footer flush inside scrollable inner container */
+dialog.cal.account .cal-inner {
+  padding: 0 16px 18px;
+}
+dialog.cal.account .modal-head {
+  margin: 0 -16px;
+  padding: 12px 14px 10px 16px;
+}
+dialog.cal > .cal-inner:not(.account-inner) .modal-head {
+  margin-top: -14px;
+}
+dialog.cal.account > .cal-inner .modal-head {
+  margin-top: 0;
+}
+
+/* ---- Mobile 경매장: compact map height + single-line breaker table rows ---- */
+@media (max-width: 680px) {
+  .map-view { gap: 8px; padding: 12px; }
+  .map-head { padding: 0 0 8px; }
+  .map-find { gap: 5px; }
+  .map-search { min-height: 36px; font-size: 14px; }
+  .stall { font-size: 0.9cqw; overflow: hidden; }
+  .stall.is-tall { font-size: 0.8cqw; }
+
+  .panel-table { gap: 6px; padding-top: 10px; }
+  .pt-head { gap: 6px 8px; }
+  .pt-banks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .pt-bank { padding: 5px; }
+  .pt-side { margin-bottom: 3px; font-size: 11px; }
+  .pt-rows { gap: 2px; }
+  /* One compact line on phones: 번호 | 중NN | 1-좌1·기둥 */
+  .pt-row {
+    grid-template-columns: 1.45em auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 4px;
+    row-gap: 0;
+    min-height: 26px;
+    padding: 2px 4px;
+  }
+  .pt-no { font-size: 11px; }
+  .pt-who { min-height: 21px; padding: 0 4px; font-size: 11.5px; line-height: 20px; }
+  .pt-note { font-size: 11px; }
+  .pt-label {
+    grid-column: auto;
+    font-size: 10.5px;
+    line-height: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pt-label i { margin-left: 3px; }
+}

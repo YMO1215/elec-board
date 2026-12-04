@@ -209,6 +209,7 @@ export function openAccount(me, {
   const closeMenu = () => { openMenu?.remove(); openMenu = null; };
   dialog.addEventListener("close", closeMenu);
   dialog.addEventListener("scroll", closeMenu, { passive: true });
+  inner.addEventListener("scroll", closeMenu, { passive: true });
 
   function sessionPicker(u) {
     const cur = Number.isInteger(u.sessionMin) ? u.sessionMin : null;

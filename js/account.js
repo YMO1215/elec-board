@@ -28,10 +28,11 @@ async function api(action, { method = "POST", body } = {}) {
  * exactly as before logins existed).
  */
 export async function ensureLogin() {
+  const unlock = () => document.body.classList.remove("is-locked");
   let r;
-  try { r = await api("me", { method: "GET" }); } catch { return null; } // offline
-  if (r.status === 200) return r.json.user;
-  if (r.status !== 401) return null; // 503 not configured / 404 old deploy / storage error
+  try { r = await api("me", { method: "GET" }); } catch { unlock(); return null; } // offline
+  if (r.status === 200) { unlock(); return r.json.user; }
+  if (r.status !== 401) { unlock(); return null; } // 503 not configured / 404 old deploy / storage error
   return showLogin();
 }
 

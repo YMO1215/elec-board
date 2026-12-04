@@ -23,6 +23,7 @@ import ezdxf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from elec_dxf import (  # noqa: E402
     EMERG_LAYER_RE,
+    EXCLUDE_HATCH_LAYER_RE,
     LAYER0_MAX_SEG_MM,
     TICK_BLOCK_RE,
     Sink,
@@ -671,6 +672,9 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
 
         if t in ("TEXT", "MTEXT", "ATTRIB"):
             add_text(e, layer, is_em_layer, parse_ckt=(cls != "legend"))
+            return
+        if t == "HATCH" and EXCLUDE_HATCH_LAYER_RE.search(layer):
+            stats["excluded_layers"][f"{layer}(HATCH fill)"] += 1
             return
         if t in ("DIMENSION", "POINT", "ATTDEF", "VIEWPORT", "IMAGE", "WIPEOUT", "OLE2FRAME"):
             stats["ignored_types"][t] += 1

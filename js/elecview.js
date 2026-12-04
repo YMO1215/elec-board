@@ -7,7 +7,7 @@ import { CadFloorCanvas } from "./cadcanvas.js";
 
 // Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction; cad3 = every object
 // categorised by type so each layer toggle is independent).
-const DATA_VER = "cad3";
+const DATA_VER = "cad4";
 const DATA_SCHEMA = 3;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;

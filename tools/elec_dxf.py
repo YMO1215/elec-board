@@ -68,6 +68,10 @@ EXCLUDE_LAYER_RE = re.compile(
     re.I,
 )
 
+# Solid HATCH fills that only act as a background wash: B2's "- LED 등기구 구획" fills the whole
+# floor with an opaque cover (its outline lines are kept, only the fill is dropped).
+EXCLUDE_HATCH_LAYER_RE = re.compile(r"구획", re.I)
+
 # Fixture-schedule callout boxes around the plan ("Type" layer). Kept as their own toggleable
 # group because they were once reported as clutter, but they carry the fixture type tables.
 LEGEND_LAYER_RE = re.compile(r"^type$", re.I)

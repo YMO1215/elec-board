@@ -4,7 +4,7 @@
 import { icon } from "./icons.js";
 
 export const THEME_KEY = "board-theme";
-const BAR = { light: "#f5f5f7", dark: "#000000" }; // = the two <meta name="theme-color"> values
+const BAR = { light: "#f8f9fb", dark: "#14171c" }; // = the two <meta name="theme-color"> values
 
 const osDark = () => window.matchMedia("(prefers-color-scheme: dark)");
 

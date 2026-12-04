@@ -4,6 +4,7 @@ import { initialOf } from "./avatar.js";
 import { icon } from "./icons.js";
 import { initThemeToggle } from "./theme.js";
 import { openCalendar } from "./calendar.js";
+import { SHIFT_KEY, SHIFT_LABEL, SHIFT_PEOPLE, shiftOn } from "./shift.js";
 import { EASE, animateClose, reduced, replay, toggleHeight, wireDialog } from "./motion.js";
 import {
   AUCTION, COMMON, MAX_PHOTOS, MAX_TEXT, REGULAR, STORAGE_KEY, addCategory, addContact, addPhoto, addTask, formatPhone, removeCategory, removeContact, renameCategory, updateContact, load, moveTask, newId, owners, parse, removeTask, renamePerson, setAssignee,
@@ -138,7 +139,14 @@ function showStatus({ mode, pending, detail }) {
   el.textContent = text;
   el.dataset.tone = tone;
   // the short label stays on one line in the top bar; the reason is one tap / hover away
-  el.title = detail === "not_configured" ? "공유 저장소가 연결되지 않아 이 브라우저에만 저장됩니다." : "";
+  const title = detail === "not_configured" ? "공유 저장소가 연결되지 않아 이 브라우저에만 저장됩니다." : "";
+  el.title = title;
+  const mob = document.getElementById("mobSync");
+  if (mob) {
+    mob.textContent = me?.name && tone === "live" ? `${me.name} · ${text}` : text;
+    mob.dataset.tone = tone;
+    mob.title = title;
+  }
 }
 
 // ---------------------------------------------------------------- login / 내 계정
@@ -182,10 +190,19 @@ startIdle();
 
 function paintAccountButton() {
   const btn = document.getElementById("acctBtn");
-  btn.disabled = !me;
-  btn.classList.toggle("has-warn", Boolean(me?.defaultPw));
-  btn.title = me ? `${me.name} (${me.username})${me.defaultPw ? " — 기본 비밀번호를 바꿔 주세요" : ""}` : "";
-  btn.setAttribute("aria-label", me ? `내 계정: ${me.name}` : "업무 보드");
+  const title = me ? `${me.name} (${me.username})${me.defaultPw ? " — 기본 비밀번호를 바꿔 주세요" : ""}` : "";
+  const aria = me ? `내 계정: ${me.name}` : "업무 보드";
+  for (const b of [btn, document.getElementById("mobAcctBtn")]) {
+    if (!b) continue;
+    b.disabled = !me;
+    b.classList.toggle("has-warn", Boolean(me?.defaultPw));
+    b.title = title;
+    b.setAttribute("aria-label", aria);
+  }
+  const meta = document.getElementById("toolsAcctMeta");
+  if (meta) meta.textContent = me ? me.name : "";
+  const toolsAcct = document.getElementById("toolsAcct");
+  if (toolsAcct) toolsAcct.hidden = !me;
 }
 
 document.getElementById("acctBtn").addEventListener("click", () => {
@@ -426,6 +443,11 @@ async function refreshUsage() {
   const box = document.getElementById("usage");
   box.replaceChildren(...(usage ? [usageEl(usage)] : []));
   box.hidden = !usage;
+  const mobBox = document.getElementById("mobUsage");
+  if (mobBox) {
+    mobBox.replaceChildren(...(usage ? [usageEl(usage)] : []));
+    mobBox.hidden = !usage;
+  }
   fillAlbum();
 }
 
@@ -1966,20 +1988,21 @@ function twilightToday() {
   return null;
 }
 
-/** Two aligned rows: 시민박명 dawn ~ dusk, then 일출 / 일몰. */
+/** Dedicated telemetry strip: 시민박명 dawn ~ dusk, then 일출 / 일몰. */
 function twilightEl() {
   const t = twilightToday() ?? twilightText(todayIso()); // computed value shows until (or if never) the fetched one arrives
-  return h("div", { class: "twilight", role: "listitem", title: `${SITE.name} 기준 · 시민박명 = 태양 고도 -6° · 일출·일몰 = 해의 윗부분이 지평선에 닿는 때` },
-    h("span", { class: "twilight-label" }, "시민박명"),
-    h("span", { class: "twilight-time" }, t ? `${t.dawn} ~ ${t.dusk}` : "—"),
-    h("span", { class: "twilight-label" }, "일출·일몰"),
-    h("span", { class: "twilight-time is-sun" }, t?.sunrise ? `${t.sunrise} ~ ${t.sunset}` : "—"));
+  return h("div", { class: "twilight", title: `${SITE.name} 기준 · 시민박명 = 태양 고도 -6° · 일출·일몰 = 해의 윗부분이 지평선에 닿는 때` },
+    h("div", { class: "twilight-group" },
+      h("span", { class: "twilight-label" }, "시민박명"),
+      h("span", { class: "twilight-time" }, t ? `${t.dawn} ~ ${t.dusk}` : "—")),
+    h("div", { class: "twilight-group" },
+      h("span", { class: "twilight-label" }, "일출·일몰"),
+      h("span", { class: "twilight-time is-sun" }, t?.sunrise ? `${t.sunrise} ~ ${t.sunset}` : "—")));
 }
 
 function dropZone(owner, layout) {
   const tasks = activeOf(state, owner);
   const zone = h("div", { class: "drop", dataset: { owner, layout }, role: "list", "aria-label": `${ownerName(owner)} 업무` });
-  if (owner === TWILIGHT_OWNER) zone.append(twilightEl());
   if (editing && editing.owner === owner && !editing.id) zone.append(editorEl(owner, null));
   for (const t of tasks) {
     const el = editing && editing.id === t.id ? editorEl(owner, t) : noteEl(t);
@@ -2164,19 +2187,86 @@ function setCount(el, key, n) {
   if (prev !== undefined && prev !== n) queueMicrotask(() => replay(el, "bump"));
 }
 
+function renderTodayShift() {
+  const iso = todayIso();
+  const d = new Date();
+  const rows = SHIFT_PEOPLE.map((pid) => {
+    const person = state.people.find((p) => p.id === pid);
+    const name = person?.name ?? pid;
+    const sh = shiftOn(pid, iso);
+    if (!sh) return null;
+    const short = /^담당자\s*\d+/.test(name) ? `담${name.replace(/\D/g, "")}` : name.slice(0, 3);
+    return { pid, name, short, sh, key: SHIFT_KEY[sh], label: SHIFT_LABEL[sh] };
+  }).filter(Boolean);
+
+  const sb = document.getElementById("sbShift");
+  if (sb) {
+    sb.replaceChildren(
+      h("div", { class: "shift-w-head" },
+        h("span", {}, `${d.getMonth() + 1}월 ${d.getDate()}일 교대`),
+        h("span", { class: "mono" }, "3조 2교대")),
+      h("div", { class: "shift-w-list" }, ...rows.map((r) =>
+        h("div", { class: `shift-w-row ${r.pid}` },
+          h("span", { class: "shift-dot", "aria-hidden": "true" }),
+          h("span", { class: "shift-w-name" }, r.name),
+          h("span", { class: `shift-pill is-${r.key}` }, r.label)))));
+  }
+  const mob = document.getElementById("mobShift");
+  if (mob) {
+    mob.replaceChildren(
+      h("span", { class: "mob-shift-lbl" }, "오늘 교대"),
+      h("span", { class: "mob-shift-pills" }, ...rows.map((r) =>
+        h("span", { class: `mob-sp ${r.pid} is-${r.key}` },
+          h("span", { class: "shift-dot", "aria-hidden": "true" }),
+          `${r.short} ${r.sh}`))));
+  }
+}
+
+let quickQuery = "";
+let sharedFilter = "all";
+
+function applyQuickFilter() {
+  const q = quickQuery.trim().toLowerCase();
+  const board = document.getElementById("board");
+  if (!board) return;
+  for (const note of board.querySelectorAll(".note")) {
+    if (!q) { note.hidden = false; continue; }
+    note.hidden = !note.textContent.toLowerCase().includes(q);
+  }
+}
+
+function applySharedFilter() {
+  const box = document.getElementById("shared");
+  if (!box) return;
+  box.dataset.filter = sharedFilter;
+  for (const btn of document.querySelectorAll("#sharedFilter [data-sf]")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.sf === sharedFilter));
+  }
+}
+
 function render() {
   pendingRender = false;
   if (!busy()) state = sync.mode === "shared" ? sync.view() : local;
   fillAlbum(); // the album (if open) follows the board
   fillDocs(); // so does the PDF 문서함
+  renderTodayShift();
   const active = state.tasks.filter((t) => !t.done && !t.deletedAt).length;
   const done = doneOf(state).length;
+  const trashed = trashOf(state).length;
   const nActive = document.getElementById("nActive");
   const nDone = document.getElementById("nDone");
   nActive.textContent = active ? String(active) : "";
   nDone.textContent = done ? String(done) : "";
   setCount(nActive, "active", active);
   setCount(nDone, "done", done);
+  const nTrash = document.getElementById("nTrash");
+  if (nTrash) nTrash.textContent = trashed ? String(trashed) : "";
+  const toolsTrashMeta = document.getElementById("toolsTrashMeta");
+  if (toolsTrashMeta) toolsTrashMeta.textContent = trashed ? `${trashed}건` : "비어 있음";
+  const mobNActive = document.getElementById("mobNActive");
+  if (mobNActive) mobNActive.textContent = active ? String(active) : "";
+  const mobNDone = document.getElementById("mobNDone");
+  if (mobNDone) mobNDone.textContent = done ? String(done) : "";
   if (view === "journal" && !journalAllowed()) view = "board"; // no right / not a PC: back to the board
   const onDone = view === "done" || view === "trash";
   const onMap = view === "map";
@@ -2188,9 +2278,15 @@ function render() {
   seg.style.setProperty("--n", segJournal.hidden ? "3" : "4"); // the thumb slides over 3 or 4 tabs
   seg.style.setProperty("--i", String(onJournal ? 3 : onMap ? 2 : onDone ? 1 : 0));
   document.getElementById("segBoard").setAttribute("aria-pressed", String(view === "board"));
-  document.getElementById("segDone").setAttribute("aria-pressed", String(onDone));
+  document.getElementById("segDone").setAttribute("aria-pressed", String(view === "done"));
   document.getElementById("segMap").setAttribute("aria-pressed", String(onMap));
   segJournal.setAttribute("aria-pressed", String(onJournal));
+  document.getElementById("sbTrashBtn")?.setAttribute("aria-pressed", String(view === "trash"));
+  document.getElementById("mobBoard")?.setAttribute("aria-pressed", String(view === "board"));
+  document.getElementById("mobDone")?.setAttribute("aria-pressed", String(onDone));
+  document.getElementById("mobMap")?.setAttribute("aria-pressed", String(onMap));
+  const mobShift = document.getElementById("mobShift");
+  if (mobShift) mobShift.hidden = view !== "board";
   document.getElementById("board").hidden = view !== "board";
   document.getElementById("done").hidden = !onDone;
   const mapView = document.getElementById("mapView");
@@ -2234,6 +2330,7 @@ function render() {
             saveFolded();
             e.currentTarget.setAttribute("aria-expanded", String(!nowFolded));
           } }, icon("chevron-down"))),
+      p.id === TWILIGHT_OWNER ? twilightEl() : null,
       dropZone(p.id, "stack"));
     return lane;
   }));
@@ -2243,6 +2340,8 @@ function render() {
     const n = activeOf(state, id).length;
     const count = h("span", { class: "count" }, String(n));
     setCount(count, id, n);
+    const sfEl = document.getElementById(`sf${id[0].toUpperCase()}${id.slice(1)}`);
+    if (sfEl) sfEl.textContent = n ? String(n) : "";
     document.getElementById(`${id}-head`).replaceChildren(
       h("header", { class: "common-head" },
         avatar(meta.cls, meta.short),
@@ -2251,6 +2350,8 @@ function render() {
         h("button", { class: "icon-btn add", type: "button", "aria-label": meta.add, onClick: () => startEdit(id, null) }, icon("plus"))));
     document.getElementById(`${id}-drop`).replaceChildren(dropZone(id, "wrap"));
   }
+  applySharedFilter();
+  applyQuickFilter();
   firstPaint = false;
   renderContacts();
 
@@ -2740,12 +2841,80 @@ function stamp() {
     h("span", { class: "wd-long" }, `${wd}요일`), h("span", { class: "wd-short" }, `(${wd})`));
 }
 
-document.getElementById("stamp").addEventListener("click", () => openCalendar({ people: state.people, today: todayIso() })); // every shift member by name, also people whose lane was removed
-document.getElementById("albumBtn").prepend(icon("album", 18));
+const openCal = () => openCalendar({ people: state.people, today: todayIso() });
+document.getElementById("stamp").addEventListener("click", openCal); // every shift member by name, also people whose lane was removed
+document.getElementById("sbCalBtn")?.addEventListener("click", openCal);
+document.getElementById("sbShift")?.addEventListener("click", openCal);
+document.getElementById("mobShift")?.addEventListener("click", openCal);
+document.getElementById("albumBtn").prepend(icon("album", 16));
 document.getElementById("albumBtn").addEventListener("click", () => openAlbum());
 initThemeToggle(document.getElementById("themeBtn"));
-document.getElementById("docBtn").prepend(icon("doc", 18));
+document.getElementById("docBtn").prepend(icon("doc", 16));
 document.getElementById("docBtn").addEventListener("click", () => openDocs());
+document.getElementById("mobAcctBtn")?.addEventListener("click", () => document.getElementById("acctBtn").click());
+
+// PC Sidebar collapse (persisted per device)
+const SB_KEY = "magnet-board:sidebar-collapsed";
+const shellEl = document.getElementById("shell");
+try { if (storage.getItem(SB_KEY) === "1") shellEl?.classList.add("is-collapsed"); } catch { /* private mode */ }
+function toggleSidebar() {
+  if (!shellEl) return;
+  const now = shellEl.classList.toggle("is-collapsed");
+  try { storage.setItem(SB_KEY, now ? "1" : "0"); } catch { /* private mode */ }
+}
+document.getElementById("sbToggle")?.addEventListener("click", toggleSidebar);
+document.getElementById("sbCollapseBtn")?.addEventListener("click", toggleSidebar);
+
+// Quick search filter (PC header) + keyboard shortcuts ([ sidebar, / search)
+const quickSearch = document.getElementById("quickSearch");
+quickSearch?.addEventListener("input", (e) => {
+  quickQuery = e.target.value;
+  if (view !== "board") setView("board");
+  applyQuickFilter();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.matches("input, textarea, select, [contenteditable]")) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (e.key === "[") { e.preventDefault(); toggleSidebar(); }
+  else if (e.key === "/" && quickSearch && getComputedStyle(quickSearch.parentElement).display !== "none") {
+    e.preventDefault();
+    quickSearch.focus();
+  }
+});
+
+// Mobile shared filter chips (전체 · 공통 · 정기 · 경매장)
+document.getElementById("sharedFilter")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-sf]");
+  if (!btn) return;
+  sharedFilter = btn.dataset.sf;
+  applySharedFilter();
+});
+
+// Framer-style subtle pointer spotlight on cards (desktop fine pointer only)
+if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+  document.getElementById("board")?.addEventListener("pointermove", (e) => {
+    const card = e.target.closest(".note");
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    card.style.setProperty("--mx", `${e.clientX - r.left}px`);
+    card.style.setProperty("--my", `${e.clientY - r.top}px`);
+  }, { passive: true });
+}
+
+// Mobile Tools bottom sheet
+const toolsSheet = document.getElementById("toolsSheet");
+if (toolsSheet) {
+  wireDialog(toolsSheet);
+  const closeTools = () => animateClose(toolsSheet);
+  document.getElementById("mobToolsBtn")?.addEventListener("click", () => { refreshUsage(); toolsSheet.showModal(); });
+  document.getElementById("toolsClose")?.addEventListener("click", closeTools);
+  document.getElementById("toolsCal")?.addEventListener("click", () => { toolsSheet.close(); openCal(); });
+  document.getElementById("toolsDoc")?.addEventListener("click", () => { toolsSheet.close(); openDocs(); });
+  document.getElementById("toolsAlbum")?.addEventListener("click", () => { toolsSheet.close(); openAlbum(); });
+  document.getElementById("toolsTrash")?.addEventListener("click", () => { toolsSheet.close(); setView("trash"); });
+  document.getElementById("toolsAcct")?.addEventListener("click", () => { toolsSheet.close(); document.getElementById("acctBtn").click(); });
+}
 
 // Board <-> completed list. The list has its own history entry (#done) so Back returns to the board.
 function setView(next, { push = true } = {}) {
@@ -2757,12 +2926,14 @@ function setView(next, { push = true } = {}) {
   render();
   window.scrollTo(0, 0);
 }
-// 진행 중 / 완료: tapping the one already selected flips to the other (as before the 경매장 tab).
-// (the trash is part of the 완료 screen, so 완료 counts as selected there)
-document.getElementById("segBoard").addEventListener("click", () => setView(view === "board" ? "done" : "board"));
-document.getElementById("segDone").addEventListener("click", () => setView(view === "done" || view === "trash" ? "board" : "done"));
+document.getElementById("segBoard").addEventListener("click", () => setView("board"));
+document.getElementById("segDone").addEventListener("click", () => setView("done"));
 document.getElementById("segMap").addEventListener("click", () => setView("map"));
 document.getElementById("segJournal").addEventListener("click", () => setView("journal"));
+document.getElementById("sbTrashBtn")?.addEventListener("click", () => setView("trash"));
+document.getElementById("mobBoard")?.addEventListener("click", () => setView("board"));
+document.getElementById("mobDone")?.addEventListener("click", () => setView("done"));
+document.getElementById("mobMap")?.addEventListener("click", () => setView("map"));
 // a window resized below PC size (or back) shows / hides the 검침일지 tab
 matchMedia("(min-width: 900px) and (pointer: fine)").addEventListener("change", () => render());
 window.addEventListener("popstate", () => setView(viewFromHash(), { push: false }));

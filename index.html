@@ -4,69 +4,238 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14171c" media="(prefers-color-scheme: dark)">
   <title>업무 보드</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23007aff'/%3E%3Ccircle cx='11' cy='11' r='4' fill='%23fff'/%3E%3Crect x='17' y='8' width='8' height='6' rx='3' fill='%23fff' fill-opacity='.7'/%3E%3Crect x='7' y='18' width='18' height='6' rx='3' fill='%23fff' fill-opacity='.7'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235e6ad2'/%3E%3Cpath d='M18.5 5L9 17.5h6.5L13 27l10-12.5h-6.5L18.5 5z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="css/board.css">
   <script>try{var t=localStorage.getItem("board-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <button class="app-name" id="acctBtn" type="button" aria-label="내 계정" disabled><span class="app-mark" aria-hidden="true"></span><span class="app-title">업무 보드</span></button>
-      <div class="head-tools">
-        <p class="sync" id="sync" role="status" data-tone="wait">연결 중…</p>
-        <p class="sr" id="tally" aria-live="polite"></p>
-        <div class="segmented" id="seg" data-sel="board" role="group" aria-label="보기">
-          <span class="seg-thumb" aria-hidden="true"></span>
-          <button type="button" id="segBoard" aria-pressed="true">진행 중<span class="n" id="nActive"></span></button>
-          <button type="button" id="segDone" aria-pressed="false">완료<span class="n" id="nDone"></span></button>
-          <button type="button" id="segMap" aria-pressed="false">경매장</button>
-          <button type="button" id="segJournal" aria-pressed="false" hidden>검침일지</button>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <div class="shell" id="shell">
+    <!-- Left Workspace Sidebar (PC collapsible; hidden on phones where bottom-dock + tools sheet take over) -->
+    <aside class="sidebar" id="sidebar" aria-label="워크스페이스 탐색">
+      <div class="sb-head">
+        <button class="app-name" id="acctBtn" type="button" aria-label="내 계정" disabled>
+          <span class="app-mark" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2L4 9h4.2L6.5 14 12 7H7.8L9.5 2z"/></svg>
+          </span>
+          <span class="app-brand-text">
+            <span class="app-title">업무 보드</span>
+            <span class="sync" id="sync" role="status" data-tone="wait">연결 중…</span>
+          </span>
+        </button>
+        <button class="sb-icon-btn" id="sbCollapseBtn" type="button" aria-label="사이드바 접기" title="사이드바 접기 ([)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+      </div>
+
+      <div class="sb-scroll">
+        <div class="sb-group">
+          <p class="sb-group-label">Workspace</p>
+          <div class="segmented sb-nav" id="seg" data-sel="board" role="group" aria-label="보기">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" id="segBoard" aria-pressed="true">
+              <svg class="nav-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+              <span class="nav-label">진행 중</span>
+              <span class="n" id="nActive"></span>
+            </button>
+            <button type="button" id="segDone" aria-pressed="false">
+              <svg class="nav-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.3 2.3 4.7-5.3"/></svg>
+              <span class="nav-label">완료</span>
+              <span class="n" id="nDone"></span>
+            </button>
+            <button type="button" id="segMap" aria-pressed="false">
+              <svg class="nav-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+              <span class="nav-label">경매장</span>
+              <span class="nav-tag">1F</span>
+            </button>
+            <button type="button" id="segJournal" aria-pressed="false" hidden>
+              <svg class="nav-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h6"/></svg>
+              <span class="nav-label">검침일지</span>
+              <span class="nav-tag">PC</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sb-group">
+          <p class="sb-group-label">Tools</p>
+          <div class="sb-nav">
+            <button class="sb-tool" id="sbCalBtn" type="button" aria-haspopup="dialog">
+              <svg class="nav-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              <span class="nav-label">근무 달력</span>
+              <span class="nav-tag">3조</span>
+            </button>
+            <button class="sb-tool" id="docBtn" type="button" aria-haspopup="dialog" aria-label="PDF 문서함 열기">
+              <span class="nav-label">PDF 문서함</span>
+            </button>
+            <button class="sb-tool" id="albumBtn" type="button" aria-haspopup="dialog" aria-label="사진첩 열기">
+              <span class="nav-label">사진첩</span>
+            </button>
+            <button class="sb-tool" id="sbTrashBtn" type="button">
+              <svg class="nav-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+              <span class="nav-label">휴지통</span>
+              <span class="n" id="nTrash"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sb-group" id="sbShiftGroup">
+          <p class="sb-group-label">Today's Shift</p>
+          <button class="shift-widget" id="sbShift" type="button" aria-haspopup="dialog" aria-label="오늘의 교대 근무, 달력 열기"></button>
         </div>
       </div>
+
+      <footer class="usage sb-foot" id="usage" aria-label="무료 저장공간" hidden></footer>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="tb-left">
+            <button class="sb-icon-btn sb-open-btn" id="sbToggle" type="button" aria-label="사이드바 열기/접기" title="사이드바 토글 ([)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+            </button>
+            <button class="mob-acct-btn" id="mobAcctBtn" type="button" aria-label="내 계정" disabled>
+              <span class="app-mark" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2L4 9h4.2L6.5 14 12 7H7.8L9.5 2z"/></svg>
+              </span>
+            </button>
+            <div class="tb-date-wrap">
+              <button class="date-btn" id="stamp" type="button" aria-haspopup="dialog" aria-label="오늘 날짜, 근무 달력 열기">
+                <span id="stampText"></span>
+                <svg class="chev" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg>
+              </button>
+              <p class="sync mob-sync" id="mobSync" role="status" data-tone="wait">연결 중…</p>
+            </div>
+          </div>
+
+          <p class="sr" id="tally" aria-live="polite"></p>
+
+          <div class="head-tools">
+            <label class="quick-search" id="quickSearchBox" aria-label="업무 필터">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input type="search" id="quickSearch" placeholder="업무 · 코멘트 필터…" autocomplete="off">
+              <span class="kbd" aria-hidden="true">/</span>
+            </label>
+            <button class="icon-btn theme-btn" id="themeBtn" type="button" aria-label="다크 모드로 전환"></button>
+          </div>
+        </div>
+      </header>
+
+      <main class="page">
+        <!-- Mobile-only compact 1-line Today's Shift strip -->
+        <button class="mob-shift" id="mobShift" type="button" aria-haspopup="dialog" aria-label="오늘의 교대 근무, 달력 열기"></button>
+
+        <div class="board" id="board" aria-label="업무 보드">
+          <div class="lanes" id="lanes"></div>
+
+          <div class="shared-section">
+            <div class="shared-filter" id="sharedFilter" role="group" aria-label="공유 업무 보기">
+              <button type="button" data-sf="all" aria-pressed="true">전체</button>
+              <button type="button" data-sf="common" aria-pressed="false" class="pc"><i aria-hidden="true"></i>공통<span class="n" id="sfCommon"></span></button>
+              <button type="button" data-sf="regular" aria-pressed="false" class="pr"><i aria-hidden="true"></i>정기<span class="n" id="sfRegular"></span></button>
+              <button type="button" data-sf="auction" aria-pressed="false" class="pa"><i aria-hidden="true"></i>경매장<span class="n" id="sfAuction"></span></button>
+            </div>
+            <div class="shared" id="shared">
+              <section class="common" id="common" aria-labelledby="common-title">
+                <div id="common-head"></div>
+                <div id="common-drop"></div>
+              </section>
+              <section class="common regular" id="regular" aria-labelledby="regular-title">
+                <div id="regular-head"></div>
+                <div id="regular-drop"></div>
+              </section>
+              <section class="common auction" id="auction" aria-labelledby="auction-title">
+                <div id="auction-head"></div>
+                <div id="auction-drop"></div>
+              </section>
+            </div>
+          </div>
+
+          <section class="contacts" id="contacts" aria-labelledby="contacts-title"></section>
+        </div>
+
+        <section class="done-view" id="done" aria-labelledby="done-title" hidden></section>
+        <section class="map-view" id="mapView" aria-labelledby="map-title" hidden></section>
+        <section class="journal-view" id="journalView" aria-label="검침일지" hidden></section>
+      </main>
     </div>
-  </header>
+  </div>
 
-  <main class="page">
-    <section class="hero">
-      <button class="date-btn" id="stamp" type="button" aria-haspopup="dialog" aria-label="오늘 날짜, 근무 달력 열기">
-        <span id="stampText"></span>
-        <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg>
-      </button>
-      <div class="hero-tools">
-        <button class="icon-btn album-btn theme-btn" id="themeBtn" type="button" aria-label="다크 모드로 전환"></button>
-        <button class="icon-btn album-btn" id="docBtn" type="button" aria-haspopup="dialog" aria-label="PDF 문서함 열기"><span>PDF</span></button>
-        <button class="icon-btn album-btn" id="albumBtn" type="button" aria-haspopup="dialog" aria-label="사진첩 열기"><span>사진첩</span></button>
-      </div>
-    </section>
+  <!-- Mobile Floating Bottom Tab Bar (Thumb-Zone Ergonomics) -->
+  <nav class="bottom-dock" id="mobDock" aria-label="하단 탐색">
+    <button class="dock-tab" id="mobBoard" type="button" aria-pressed="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+      <span>진행 중</span>
+      <span class="dock-badge" id="mobNActive"></span>
+    </button>
+    <button class="dock-tab" id="mobDone" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.3 2.3 4.7-5.3"/></svg>
+      <span>완료</span>
+      <span class="dock-badge" id="mobNDone"></span>
+    </button>
+    <button class="dock-tab" id="mobMap" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+      <span>경매장</span>
+    </button>
+    <button class="dock-tab" id="mobToolsBtn" type="button" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+      <span>도구</span>
+    </button>
+  </nav>
 
-    <div class="board" id="board" aria-label="업무 보드">
-      <div class="lanes" id="lanes"></div>
-      <div class="shared" id="shared">
-        <section class="common" id="common" aria-labelledby="common-title">
-          <div id="common-head"></div>
-          <div id="common-drop"></div>
-        </section>
-        <section class="common regular" id="regular" aria-labelledby="regular-title">
-          <div id="regular-head"></div>
-          <div id="regular-drop"></div>
-        </section>
-        <section class="common auction" id="auction" aria-labelledby="auction-title">
-          <div id="auction-head"></div>
-          <div id="auction-drop"></div>
-        </section>
+  <!-- Mobile Tools Bottom Sheet -->
+  <dialog class="sheet tools-sheet" id="toolsSheet" aria-labelledby="toolsSheetTitle">
+    <div class="sheet-inner">
+      <div class="sheet-head">
+        <div>
+          <h2 id="toolsSheetTitle">워크스페이스 도구</h2>
+          <p id="toolsSheetSub">달력 · PDF · 사진첩 · 휴지통 · 계정</p>
+        </div>
+        <button class="icon-btn sheet-close" id="toolsClose" type="button" aria-label="닫기">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+        </button>
       </div>
-      <section class="contacts" id="contacts" aria-labelledby="contacts-title"></section>
+      <div class="sheet-list">
+        <button class="sheet-row" id="toolsCal" type="button">
+          <span class="avatar sm" style="--c:var(--tint)">달</span>
+          <span class="row-name">근무 달력</span>
+          <span class="row-meta">3조 2교대</span>
+        </button>
+        <button class="sheet-row" id="toolsDoc" type="button">
+          <span class="avatar sm pr">P</span>
+          <span class="row-name">PDF 문서함</span>
+          <span class="row-meta">검산 · 병합</span>
+        </button>
+        <button class="sheet-row" id="toolsAlbum" type="button">
+          <span class="avatar sm" style="--c:var(--success)">사</span>
+          <span class="row-name">사진첩</span>
+          <span class="row-meta">담당자별 폴더</span>
+        </button>
+        <button class="sheet-row" id="toolsTrash" type="button">
+          <span class="avatar sm" style="--c:var(--destructive)">휴</span>
+          <span class="row-name">휴지통</span>
+          <span class="row-meta" id="toolsTrashMeta"></span>
+        </button>
+        <button class="sheet-row" id="toolsAcct" type="button">
+          <span class="avatar sm pc">계</span>
+          <span class="row-name">내 계정 설정</span>
+          <span class="row-meta" id="toolsAcctMeta"></span>
+        </button>
+      </div>
+      <div class="mob-usage" id="mobUsage" hidden></div>
     </div>
+  </dialog>
 
-    <section class="done-view" id="done" aria-labelledby="done-title" hidden></section>
-    <section class="map-view" id="mapView" aria-labelledby="map-title" hidden></section>
-    <section class="journal-view" id="journalView" aria-label="검침일지" hidden></section>
-    <footer class="usage" id="usage" aria-label="무료 저장공간" hidden></footer>
-  </main>
   <div class="toast" id="toast" role="status" aria-live="polite" popover="manual"></div>
 </body>
 </html>

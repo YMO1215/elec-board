@@ -5,7 +5,10 @@ import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { CadFloorCanvas } from "./cadcanvas.js";
 
-const DATA_VER = "cad1";
+// Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction: strand-count
+// ticks, CAD texts, switches, full block geometry with scale/mirror).
+const DATA_VER = "cad2";
+const DATA_SCHEMA = 2;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;
 const SPARE_RE = /^(SP|SPARE|예비)$/i;
@@ -74,6 +77,9 @@ export function renderElecMap(section) {
   const layerFxBtn = makeLayerBtn("fixtures", "기구");
   const layerLabelsBtn = makeLayerBtn("labels", "회로명");
   const layerUnlinkedBtn = makeLayerBtn("unlinked", "미연결");
+  const layerAnnotBtn = makeLayerBtn("annot", "가닥수·기호");
+  const layerTextBtn = makeLayerBtn("text", "문자");
+  const layerLegendBtn = makeLayerBtn("legend", "호출표");
 
   const visHint = h("span", { class: "ef-vishint" }, "");
   const controlsBar = h("div", { class: "ef-controls" },
@@ -81,7 +87,8 @@ export function renderElecMap(section) {
     h("div", { class: "ef-ctrl-right" },
       visHint,
       h("div", { class: "ef-layer-grp", role: "group", "aria-label": "도면 레이어" },
-        layerArchBtn, layerWiresBtn, layerFxBtn, layerLabelsBtn, layerUnlinkedBtn)));
+        layerArchBtn, layerWiresBtn, layerAnnotBtn, layerFxBtn, layerLabelsBtn, layerTextBtn,
+        layerLegendBtn, layerUnlinkedBtn)));
 
   // Retina Canvas2D CAD Stage + floating hover tooltip
   const tooltip = h("div", { class: "ef-tooltip", hidden: true });
@@ -109,13 +116,15 @@ export function renderElecMap(section) {
     onSelectPanel: (pid) => selectPanel(pid, { scrollMap: false }),
     onSelectUnlinked: (u) => selectUnlinked(u),
     onClearSelection: () => clearSelection(),
-    onViewChange: ({ zoomPct: pctVal, zoomFactor, shownLabels, totalLabels }) => {
+    onViewChange: ({ zoomPct: pctVal, zoomFactor, atMaxZoom, shownLabels, totalLabels, cadNames }) => {
       zoomPct.textContent = `${pctVal}%`;
       zoomOutBtn.disabled = zoomFactor <= 1.01;
-      zoomInBtn.disabled = zoomFactor >= 11.99;
+      zoomInBtn.disabled = Boolean(atMaxZoom);
       zoomResetBtn.disabled = zoomFactor <= 1.01;
       if (!cad.layers.labels) {
         visHint.textContent = "회로명 숨김";
+      } else if (cadNames) {
+        visHint.textContent = "원본 회로명 표시 중";
       } else if (!totalLabels) {
         visHint.textContent = "";
       } else if (shownLabels < totalLabels) {
@@ -141,8 +150,8 @@ export function renderElecMap(section) {
 
   function paintLegend() {
     const howto = matchMedia("(pointer: coarse)").matches
-      ? "두 손가락 확대·축소 · 기구/배선 탭하여 차단기 확인"
-      : "휠 확대(최대 1200%) · 드래그 이동 · 기구/배선 클릭";
+      ? "두 손가락 확대·축소 · 확대하면 가닥수·회로명·문자 표시 · 기구/배선 탭"
+      : "휠 확대 · 드래그 이동 · 확대하면 가닥수·회로명·문자 표시 · 기구/배선 클릭";
     const items = curMode === "light"
       ? [
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-normal", "aria-hidden": "true" }), "일반전등"),
@@ -398,7 +407,8 @@ export function renderElecMap(section) {
         let res = await fetch(FLOOR_URL(code));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         data = await res.json();
-        if (!data.blocks) {
+        if (!data.blocks || data.v !== DATA_SCHEMA) {
+          // A stale cached copy from an older extractor: bypass the HTTP cache once.
           res = await fetch(FLOOR_URL(code), { cache: "reload" });
           if (res.ok) data = await res.json();
         }

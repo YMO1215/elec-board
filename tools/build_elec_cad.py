@@ -9,21 +9,43 @@ Completely eliminates raster WebP floorplan exports in favor of:
   - assets/floors/index.json        : floor summary + cross-floor circuit/panel search index
 """
 
+import argparse
 import gzip
 import json
 import math
 import os
 import re
+import sys
 from collections import Counter, defaultdict
 
 import ezdxf
 
-SCRATCH_DIR = r"C:\Users\samsung\.gemini\antigravity-cli\brain\3101cf51-54fd-4d9c-957f-4c332613610b\scratch"
-DXF_DIR = os.path.join(SCRATCH_DIR, "dxf")
-PANELS_DXF = os.path.join(SCRATCH_DIR, "panels.dxf")
-OUT_DIR = r"C:\Users\samsung\GitHub\elec-board\assets\floors"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from elec_dxf import (  # noqa: E402
+    EMERG_LAYER_RE,
+    LAYER0_MAX_SEG_MM,
+    TICK_BLOCK_RE,
+    Sink,
+    dec,
+    entity_polylines,
+    entity_texts,
+    flatten_into,
+    is_pasted_block,
+    is_xref_block,
+    layer_class,
+    symbol_tolerance,
+)
 
-COORD_W = 10000  # Integer normalized CAD width (0..10000 => ~33mm precision across 330m building)
+# Source DXF location (converted from C:\Users\samsung\Desktop\05. 전기\*.dwg with LibreDWG dwg2dxf).
+# Override with --dxf-dir / --panels or the ELEC_DXF_DIR / ELEC_PANELS_DXF environment variables.
+SCRATCH_DIR = r"C:\Users\samsung\.gemini\antigravity-cli\brain\3101cf51-54fd-4d9c-957f-4c332613610b\scratch"
+DXF_DIR = os.environ.get("ELEC_DXF_DIR") or os.path.join(SCRATCH_DIR, "dxf")
+PANELS_DXF = os.environ.get("ELEC_PANELS_DXF") or os.path.join(SCRATCH_DIR, "panels.dxf")
+OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "floors")
+
+# World width in canvas units. Architecture is stored as integers; electrical content keeps
+# one decimal (=> ~3mm precision across the 330m building) so small symbols are not distorted.
+COORD_W = 10000
 
 FLOOR_META = [
     ("PIT", "PIT층",  "xr__XRPIT평면도.dxf",      0,       0,        None,        (0, 0),       (0, 191891.2)),
@@ -67,13 +89,27 @@ BLOCK_LABELS = {
     "d": ("전열 분기", "power"),
     "ldb": ("분전반", "panel"),
     "sw1": ("스위치", "switch"),
+    "sw2": ("스위치", "switch"),
+    "swb": ("스위치", "switch"),
     "psw": ("프로그램 스위치", "switch"),
+    # Light fixtures that the first allow-list missed (found by tools/audit_elec_dxf.py).
+    "방습등(f)": ("방습등", "normal"),
+    "fpl36-3": ("일반 FPL 36W×3", "normal"),
+    "efpl": ("비상 FPL", "emerg"),
+    "efpl-1": ("비상 FPL", "emerg"),
+    "비상전등": ("비상전등", "emerg"),
+    "il-b": ("백열등(벽부)", "normal"),
+    "il2-b": ("백열등(벽부)", "normal"),
+    "eil-1": ("비상 백열등", "emerg"),
+    "eil-b": ("비상 백열등(벽부)", "emerg"),
+    "볼라드": ("볼라드등", "normal"),
 }
 
-SKIP_BLOCKS = {
-    "arrow", "ar", "wh3", "wh4", "wh6", "wv3", "wv4", "wv6",
-    "2.2", "4.2", "uuu", "8가닥", "e-sheet", "ee-sheet", "block", "n6", "n1", "n",
-}
+# Sheet frames only. (Strand-count ticks, arrows, etc. are NO LONGER skipped: they are drawn.)
+SKIP_BLOCKS = {"e-sheet", "ee-sheet"}
+
+# Known symbols on these layers are drawn, but never traced as circuit fixtures.
+NO_TRACE_LAYER_RE = re.compile(r"(?:wallfan|lcp|접지반|^ps$)", re.I)
 
 CKT_RE = re.compile(
     r"^(?:L[A-H]|LE[A-H]|R[A-H]|RE[A-H]|P[A-H]|PE[A-H]|L\d|R\d|PL|PR|HTP)[-]?[0-9]{1,3}[a-z]?$"
@@ -84,28 +120,7 @@ PANEL_TEXT_RE = re.compile(r"^(?:LN|LE|EL|L|CL|EP|LP|TP|OF)-[B0-9][A-Z0-9\-]*$",
 # CRITICAL: LE1..LE20 = L + Core E + 1..20 (NORMAL lighting on LN-*-E, NOT emergency!)
 EMERG_CKT_RE = re.compile(r"^(?:LE[A-H]|RE[A-H]|PE[A-H]|EL[-A-Z0-9]|EM[-A-Z0-9])", re.I)
 
-# Complete audited electrical conduit/wire layers across all 10 floors (includes LIG, - RW, -R-WAY, LED(변경), ELEC!)
-WIRE_LAYER_LIGHT_RE = re.compile(
-    r"^(?:wire|e-wire|t-wire|line-n|line-e|elec|lig|led\(변경\)|-\s*rw|-r-way|전등|-\s*전등|-\s*조경등|rc-light|esym|eesym)$",
-    re.I,
-)
-WIRE_LAYER_POWER_RE = re.compile(
-    r"^(?:wire|e-wire|t-wire|line-n|line-e|elec|-\s*rw|-r-way|전열|-\s*전열|esym|eesym)$",
-    re.I,
-)
-EMERG_LAYER_RE = re.compile(r"(?:line-e|e-wire|pnl-e|eesym|비상)", re.I)
-SKIP_INS_LAYER_RE = re.compile(
-    r"(?:^type$|wallfan|a-dim|시공치수|ps$|lcp|냉동|접지반|defpoints|room-box|면적|^0$)",
-    re.I,
-)
-
-
-def dec(s):
-    if not s:
-        return ""
-    s = re.sub(r"\\M\+5([0-9A-Fa-f]{4})", lambda m: bytes.fromhex(m.group(1)).decode("cp949", "replace"), s)
-    s = re.sub(r"\\U\+([0-9A-Fa-f]{4})", lambda m: chr(int(m.group(1), 16)), s)
-    return s.replace("%%c", "φ").replace("%%C", "φ").replace("%%d", "°").replace("%%D", "°").strip()
+# Layer classification (wire / legend / exclude / annot) and dec() live in tools/elec_dxf.py.
 
 
 def norm_ckt(s):
@@ -428,175 +443,203 @@ def compute_bounds(arch_segs, elec_pts):
     return (x0 - pad_x, x1 + pad_x, y0 - pad_y, y1 + pad_y)
 
 
+def _num(v, nd=1):
+    """Compact JSON number: rounded, and an int when it has no fractional part."""
+    r = round(v, nd)
+    i = int(r)
+    return i if r == i else r
+
+
 def extract_block_geom(doc, blk_name, mm_per_unit):
     """
-    Extract the REAL AutoCAD block vector geometry (lines & circles) in normalized
-    local coordinates (centered at origin, Y-down for canvas).
+    Extract the REAL AutoCAD block geometry in canvas units, relative to the block base point
+    (so the INSERT transform - position, rotation, scale, mirror - reproduces it exactly).
+    Y is flipped for the canvas. Includes arcs/bulges/ellipses (flattened), solid hatches,
+    nested blocks and the letters drawn inside the symbol ("L", "S", "J" ...).
     """
     if blk_name not in doc.blocks:
         return None
     blk = doc.blocks[blk_name]
-    raw_lines = []
-    raw_circles = []
-    for ent in blk:
-        et = ent.dxftype()
-        if et == "LINE":
-            raw_lines.append((ent.dxf.start.x, -ent.dxf.start.y, ent.dxf.end.x, -ent.dxf.end.y))
-        elif et == "LWPOLYLINE":
-            pts = list(ent.get_points())
-            for i in range(len(pts) - 1):
-                raw_lines.append((pts[i][0], -pts[i][1], pts[i + 1][0], -pts[i + 1][1]))
-            if ent.closed and len(pts) > 2:
-                raw_lines.append((pts[-1][0], -pts[-1][1], pts[0][0], -pts[0][1]))
-        elif et == "CIRCLE":
-            r = ent.dxf.radius
-            if 0 < r < 5000:
-                raw_circles.append((ent.dxf.center.x, -ent.dxf.center.y, r))
-        elif et == "ARC":
-            r = ent.dxf.radius
-            if 0 < r < 5000:
-                cx, cy = ent.dxf.center.x, ent.dxf.center.y
-                a1 = math.radians(ent.dxf.start_angle)
-                a2 = math.radians(ent.dxf.end_angle)
-                if a2 <= a1:
-                    a2 += 2 * math.pi
-                steps = 6
-                px0, py0 = cx + r * math.cos(a1), cy + r * math.sin(a1)
-                for s in range(1, steps + 1):
-                    ang = a1 + (a2 - a1) * s / steps
-                    px1, py1 = cx + r * math.cos(ang), cy + r * math.sin(ang)
-                    raw_lines.append((px0, -py0, px1, -py1))
-                    px0, py0 = px1, py1
-
-    if not raw_lines and not raw_circles:
+    try:
+        base = blk.block.dxf.base_point
+        bx, by = base.x, base.y
+    except Exception:
+        bx = by = 0.0
+    sink = Sink()
+    circles = []
+    with symbol_tolerance():
+        for ent in blk:
+            et = ent.dxftype()
+            if et == "CIRCLE":
+                circles.append((ent.dxf.center.x, ent.dxf.center.y, ent.dxf.radius))
+            elif et != "ATTDEF":
+                flatten_into(ent, sink)
+    if not sink.segs and not circles and not sink.fills and not sink.texts:
         return None
 
-    # Compute local bounding box
+    k = 1.0 / mm_per_unit
     xs, ys = [], []
-    for x1, y1, x2, y2 in raw_lines:
-        xs.extend((x1, x2)); ys.extend((y1, y2))
-    for cx, cy, r in raw_circles:
-        xs.extend((cx - r, cx + r)); ys.extend((cy - r, cy + r))
+
+    def tx(x, y):
+        px, py = (x - bx) * k, -(y - by) * k
+        xs.append(px); ys.append(py)
+        return _num(px, 2), _num(py, 2)
+
+    res = {}
+    if sink.segs:
+        out_l = []
+        for x1, y1, x2, y2 in sink.segs:
+            out_l.extend(tx(x1, y1)); out_l.extend(tx(x2, y2))
+        res["l"] = out_l
+    if circles:
+        out_c = []
+        for cx, cy, r in circles:
+            px, py = tx(cx, cy)
+            xs.extend((px - r * k, px + r * k)); ys.extend((py - r * k, py + r * k))
+            out_c.extend((px, py, _num(r * k, 2)))
+        res["c"] = out_c
+    if sink.fills:
+        res["f"] = [[v for x, y in poly for v in tx(x, y)] for poly in sink.fills]
+    if sink.texts:
+        out_t = []
+        for x, y, h, rot, s, al in sink.texts:
+            px, py = tx(x, y)
+            item = [px, py, _num((h or 250.0) * k, 2), s, al, int(round(-rot)) % 360]
+            while len(item) > 4 and not item[-1]:
+                item.pop()
+            out_t.append(item)
+        res["t"] = out_t
     if not xs:
         return None
-    bw = max(xs) - min(xs)
-    bh = max(ys) - min(ys)
-    max_dim_mm = max(bw, bh)
-    if max_dim_mm <= 1e-3 or max_dim_mm > 6000:
-        return None
-
-    # Scale mm -> normalized 0..10000 canvas units, clamped to readable CAD proportions [14..52]
-    nat_units = max_dim_mm / mm_per_unit
-    target_units = max(16.0, min(48.0, nat_units * 1.15))
-    k = target_units / max_dim_mm
-    mx = (min(xs) + max(xs)) * 0.5
-    my = (min(ys) + max(ys)) * 0.5
-
-    # Keep concise primitives (cap to 36 lines & 8 circles)
-    out_l = []
-    for x1, y1, x2, y2 in raw_lines[:36]:
-        out_l.extend([
-            round((x1 - mx) * k, 1), round((y1 - my) * k, 1),
-            round((x2 - mx) * k, 1), round((y2 - my) * k, 1),
-        ])
-    out_c = []
-    for cx, cy, r in raw_circles[:8]:
-        out_c.extend([round((cx - mx) * k, 1), round((cy - my) * k, 1), round(r * k, 1)])
-
-    hw = round(bw * k * 0.5, 1)
-    hh = round(bh * k * 0.5, 1)
-    res = {"hw": max(6.0, hw), "hh": max(6.0, hh)}
-    if out_l:
-        res["l"] = out_l
-    if out_c:
-        res["c"] = out_c
+    # r = reach from the insertion point (used for level-of-detail and hit testing)
+    res["r"] = _num(max(max(abs(v) for v in xs), max(abs(v) for v in ys)), 1)
+    res["bb"] = [_num(min(xs)), _num(min(ys)), _num(max(xs)), _num(max(ys))]
     return res
 
 
+def classify_block(bl, bn, mode, is_em_layer):
+    """-> (label, kind) for a known symbol, else (None, None). kind: normal|emerg|power|switch|panel"""
+    if bl in BLOCK_LABELS:
+        return BLOCK_LABELS[bl]
+    if mode == "light" and any(k in bl for k in ("led", "fl", "lamp", "light", "dnl", "dl", "ex", "hl", "sl")):
+        em = bl.startswith("e") or is_em_layer
+        return (f"{'비상' if em else '일반'} 등기구({bn})", "emerg" if em else "normal")
+    if mode == "power" and any(k in bl for k in ("r1", "r2", "r3", "r4", "rec", "out", "jb", "ac", "wp", "fp")):
+        return (f"전열 기구({bn})", "power")
+    return (None, None)
+
+
 def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
+    """
+    Faithful extraction of one electrical DXF. Returns a dict:
+      wires     [(x1, y1, x2, y2, kind)]              traced conduit/wire segments
+      fixtures  [(x, y, blk, label, kind, rot, sx, sy)] symbols that take part in circuit tracing
+      syms      [(x, y, blk, rot, sx, sy)]            known symbols drawn but not traced (switches...)
+      ldbs      [(x, y, rot, sx, sy)]                 panel cabinets
+      tick/ann/leg  Sink                               strand-count ticks & arrows / everything else /
+                                                      fixture-schedule callout boxes ("Type" layer)
+      texts     [(x, y, h, rot, str, align, cls)]     cls 1 = circuit name, 2 = panel name, 0 = other
+      ckt_texts, panel_pts                            tracer inputs (unchanged semantics)
+      stats                                           what was excluded / unknown, for the build log
+    """
     doc = ezdxf.readfile(dxf_path, encoding="cp949")
     msp = doc.modelspace()
     bx0, bx1, by0, by1 = bounds
-    wire_re = WIRE_LAYER_LIGHT_RE if mode == "light" else WIRE_LAYER_POWER_RE
 
     def in_b(x, y):
         return bx0 <= x <= bx1 and by0 <= y <= by1
 
-    wires = []      # (x1, y1, x2, y2, kind)   kind in ('normal','emerg','power')
-    fixtures = []   # (x, y, blk_key, lbl, kind, rot_deg)
-    ckt_texts = []  # (x, y, text, kind, layer_prio)
-    panel_pts = []  # (x, y, name)
-    ldb_pts = []    # (x, y, rot_deg)
-
+    wires, fixtures, syms, ldb_pts = [], [], [], []
+    ckt_texts, panel_pts, texts = [], [], []
+    tick, ann, leg = Sink(), Sink(), Sink()
+    stats = {
+        "excluded_layers": Counter(), "annot_layers": Counter(), "unknown_blocks": Counter(),
+        "ignored_types": Counter(), "ticks": 0, "text_total": 0,
+    }
     seen_blks = set()
 
-    for e in msp:
-        t = e.dxftype()
-        layer = dec(e.dxf.layer).strip()
-        is_em_layer = bool(EMERG_LAYER_RE.search(layer))
+    def ensure_block(bl, bn_raw):
+        if bl not in block_dict and bl not in seen_blks:
+            seen_blks.add(bl)
+            g = extract_block_geom(doc, bn_raw, mm_per_unit)
+            if g:
+                block_dict[bl] = g
 
-        if t in ("LINE", "LWPOLYLINE", "SPLINE", "ARC"):
-            if not wire_re.match(layer):
+    def add_text(e, layer, is_em_layer, parse_ckt):
+        for x, y, h, rot, s, al in entity_texts(e):
+            px, py = x + ox, y + oy
+            if not in_b(px, py) or len(s) > 80:
                 continue
-            wkind = "power" if mode == "power" else ("emerg" if is_em_layer else "normal")
-            if t == "LINE":
-                x1, y1 = e.dxf.start.x + ox, e.dxf.start.y + oy
-                x2, y2 = e.dxf.end.x + ox, e.dxf.end.y + oy
-                if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
-                    wires.append((x1, y1, x2, y2, wkind))
-            elif t == "LWPOLYLINE":
-                pts = list(e.get_points())
-                if len(pts) < 2:
-                    continue
-                for i in range(len(pts) - 1):
-                    x1, y1 = pts[i][0] + ox, pts[i][1] + oy
-                    x2, y2 = pts[i + 1][0] + ox, pts[i + 1][1] + oy
-                    if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
-                        wires.append((x1, y1, x2, y2, wkind))
-            elif t == "SPLINE":
-                try:
-                    pts = list(e.flattening(1800))
-                    # Decimate tiny sub-segments (< 350mm) while keeping smooth curves
-                    kept = [pts[0]] if pts else []
-                    for p in pts[1:-1]:
-                        if math.hypot(p.x - kept[-1].x, p.y - kept[-1].y) >= 350.0:
-                            kept.append(p)
-                    if len(pts) >= 2:
-                        kept.append(pts[-1])
-                    for i in range(len(kept) - 1):
-                        x1, y1 = kept[i].x + ox, kept[i].y + oy
-                        x2, y2 = kept[i + 1].x + ox, kept[i + 1].y + oy
-                        if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
-                            wires.append((x1, y1, x2, y2, wkind))
-                except Exception:
-                    pass
-            elif t == "ARC":
-                cx, cy = e.dxf.center.x + ox, e.dxf.center.y + oy
-                r = e.dxf.radius
-                if in_b(cx, cy) and r < 18000:
-                    a1 = math.radians(e.dxf.start_angle)
-                    a2 = math.radians(e.dxf.end_angle)
-                    if a2 <= a1:
-                        a2 += 2 * math.pi
-                    steps = max(4, min(12, int((a2 - a1) * 4)))
-                    px0, py0 = cx + r * math.cos(a1), cy + r * math.sin(a1)
-                    for s in range(1, steps + 1):
-                        ang = a1 + (a2 - a1) * s / steps
-                        px1, py1 = cx + r * math.cos(ang), cy + r * math.sin(ang)
-                        wires.append((px0, py0, px1, py1, wkind))
-                        px0, py0 = px1, py1
-        elif t == "INSERT":
-            if SKIP_INS_LAYER_RE.search(layer):
-                continue
+            stats["text_total"] += 1
+            cls = 0
+            if parse_ckt and len(s) <= 35:
+                if PANEL_TEXT_RE.match(s):
+                    panel_pts.append((px, py, s.upper()))
+                    cls = 2
+                elif not IGNORE_CKT_RE.match(s) and (CKT_RE.match(s) or re.match(r"^(?:L|R)\d{1,2}-\d{1,2}$", s)):
+                    if mode == "power":
+                        tkind = "power"
+                    else:
+                        # LE1..LE20 is Core E normal; only LE[A-H]* (LEA1, LEE1) or EL*/EM* is emergency.
+                        # A name that follows the normal convention (L/R/P + core letter + number, e.g. LD3)
+                        # stays normal even when the text itself was drawn on an emergency layer.
+                        is_core_e_norm = bool(re.match(r"^LE[-]?\d+", s, re.I))
+                        is_named_norm = bool(re.match(r"^[LRP][A-H][-]?\d", s, re.I))
+                        tkind = "emerg" if (
+                            EMERG_CKT_RE.match(s) or (is_em_layer and not is_core_e_norm and not is_named_norm)
+                        ) else "normal"
+                    prio = 1 if layer.lower() in ("etext", "e-wire", "wire", "line-n", "line-e") else 0
+                    ckt_texts.append((px, py, s, tkind, prio))
+                    cls = 1
+            texts.append((px, py, h, rot, s, al, cls))
+
+    def process(e, depth, inh_layer):
+        t = e.dxftype()
+        raw_layer = dec(e.dxf.layer).strip()
+        layer = inh_layer if (raw_layer == "0" and inh_layer is not None) else raw_layer
+        cls = layer_class(layer, mode)
+        is_em_layer = bool(EMERG_LAYER_RE.search(layer))
+        if cls == "exclude":
+            # A registered fixture/switch symbol is electrical content wherever it was drawn
+            # (e.g. 비상전등 blocks placed on A-DIM): layer exclusion never removes those.
+            if t == "INSERT" and classify_block(dec(e.dxf.name).lower(), dec(e.dxf.name), mode, is_em_layer)[1]:
+                cls = "annot"
+            else:
+                stats["excluded_layers"][layer] += 1
+                return
+
+        if t == "INSERT":
             bn_raw = e.dxf.name
             bn = dec(bn_raw)
             bl = bn.lower()
-            if bl.startswith("xr") or bl in SKIP_BLOCKS or bl.startswith("a$c"):
-                continue
+            if is_xref_block(bl) or bl in SKIP_BLOCKS:
+                return
+            if cls == "legend":
+                flatten_into(e, leg)
+                return
+            if is_pasted_block(bl):
+                # Clipboard group: its content is ordinary drawing content.
+                if depth < 6:
+                    try:
+                        for ve in e.virtual_entities():
+                            process(ve, depth + 1, layer)
+                    except Exception:
+                        pass
+                return
+            if TICK_BLOCK_RE.match(bl):
+                stats["ticks"] += 1
+                flatten_into(e, tick)
+                return
+            lbl, fk = classify_block(bl, bn, mode, is_em_layer)
+            if fk is None:
+                # Unknown symbol: never dropped - drawn exactly as in the DWG.
+                stats["unknown_blocks"][bn] += 1
+                flatten_into(e, ann)
+                return
             px, py = e.dxf.insert.x + ox, e.dxf.insert.y + oy
             if not in_b(px, py):
-                continue
-            rot_cad = float(getattr(e.dxf, "rotation", 0.0) or 0.0)
+                return
+            rot_cad = float(e.dxf.get("rotation", 0.0) or 0.0)
             rot_svg = int(round((-rot_cad) % 360.0)) % 360
             if rot_svg > 356 or rot_svg < 4:
                 rot_svg = 0
@@ -606,67 +649,68 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
                 rot_svg = 180
             elif 266 <= rot_svg <= 274:
                 rot_svg = 270
-
+            sx = round(float(e.dxf.get("xscale", 1.0) or 1.0), 3)
+            sy = round(float(e.dxf.get("yscale", 1.0) or 1.0), 3)
+            ensure_block(bl, bn_raw)
             if bl == "ldb":
-                ldb_pts.append((px, py, rot_svg))
-                if bl not in block_dict and bl not in seen_blks:
-                    seen_blks.add(bl)
-                    g = extract_block_geom(doc, bn_raw, mm_per_unit)
-                    if g:
-                        block_dict[bl] = g
-                continue
-
-            fk = None
-            lbl = None
-            if bl in BLOCK_LABELS:
-                lbl, fk = BLOCK_LABELS[bl]
-                if fk == "switch":
-                    continue
-                if mode == "light" and fk == "power":
-                    continue
+                ldb_pts.append((px, py, rot_svg, sx, sy))
+            elif (fk in ("switch", "panel") or (mode == "light" and fk == "power")
+                  or NO_TRACE_LAYER_RE.search(layer)):
+                syms.append((px, py, bl, rot_svg, sx, sy))
+            else:
                 if mode == "power":
                     fk = "power"
-            elif mode == "light" and any(k in bl for k in ("led", "fl", "lamp", "light", "dnl", "dl", "ex", "hl", "sl")):
-                em = bl.startswith("e") or is_em_layer
-                fk = "emerg" if em else "normal"
-                lbl = f"{'비상' if em else '일반'} 등기구({bn})"
-            elif mode == "power" and any(k in bl for k in ("r1", "r2", "r3", "r4", "rec", "out", "jb", "ac", "wp", "fp")):
-                fk = "power"
-                lbl = f"전열 기구({bn})"
+                fixtures.append((px, py, bl, lbl, fk, rot_svg, sx, sy))
+            return
 
-            if fk:
-                fixtures.append((px, py, bl, lbl, fk, rot_svg))
-                if bl not in block_dict and bl not in seen_blks:
-                    seen_blks.add(bl)
-                    g = extract_block_geom(doc, bn_raw, mm_per_unit)
-                    if g:
-                        block_dict[bl] = g
-        elif t in ("TEXT", "MTEXT"):
-            pt = e.dxf.insert
-            px, py = pt.x + ox, pt.y + oy
-            if not in_b(px, py):
-                continue
-            raw = e.dxf.text if t == "TEXT" else e.plain_text()
-            s = dec(raw)
-            if not s or len(s) > 35:
-                continue
-            if PANEL_TEXT_RE.match(s):
-                panel_pts.append((px, py, s.upper()))
-                continue
-            if IGNORE_CKT_RE.match(s):
-                continue
-            if CKT_RE.match(s) or re.match(r"^(?:L|R)\d{1,2}-\d{1,2}$", s):
-                if mode == "power":
-                    tkind = "power"
-                else:
-                    # Strict normal vs emergency circuit text classification:
-                    # LE1..LE20 is Core E normal; only LE[A-H]* (e.g. LEA1, LEE1) or EL*/EM* is emergency!
-                    is_core_e_norm = bool(re.match(r"^LE[-]?\d+", s, re.I))
-                    tkind = "emerg" if (EMERG_CKT_RE.match(s) or (is_em_layer and not is_core_e_norm)) else "normal"
-                prio = 1 if layer.lower() in ("etext", "e-wire", "wire", "line-n", "line-e") else 0
-                ckt_texts.append((px, py, s, tkind, prio))
+        if t in ("TEXT", "MTEXT", "ATTRIB"):
+            add_text(e, layer, is_em_layer, parse_ckt=(cls != "legend"))
+            return
+        if t in ("DIMENSION", "POINT", "ATTDEF", "VIEWPORT", "IMAGE", "WIPEOUT", "OLE2FRAME"):
+            stats["ignored_types"][t] += 1
+            return
 
-    return wires, fixtures, ckt_texts, panel_pts, ldb_pts
+        if cls == "legend":
+            flatten_into(e, leg)
+        elif cls == "wire" and t in ("LINE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ARC"):
+            wkind = "power" if mode == "power" else ("emerg" if is_em_layer else "normal")
+            for pts in entity_polylines(e):
+                for i in range(len(pts) - 1):
+                    x1, y1 = pts[i][0] + ox, pts[i][1] + oy
+                    x2, y2 = pts[i + 1][0] + ox, pts[i + 1][1] + oy
+                    if in_b(x1, y1) and in_b(x2, y2) and math.hypot(x2 - x1, y2 - y1) < 45000:
+                        wires.append((x1, y1, x2, y2, wkind))
+        elif cls == "zero":
+            tmp = Sink()
+            flatten_into(e, tmp)
+            ann.segs.extend(s for s in tmp.segs if math.hypot(s[2] - s[0], s[3] - s[1]) <= LAYER0_MAX_SEG_MM)
+            ann.fills.extend(tmp.fills)
+        else:
+            if cls == "annot":
+                stats["annot_layers"][layer] += 1
+            flatten_into(e, ann)
+
+    for e in msp:
+        process(e, 0, None)
+
+    # Texts that live inside exploded blocks (unknown symbols, callout boxes) are plain annotations.
+    for sink in (tick, ann, leg):
+        for x, y, h, rot, s, al in sink.texts:
+            px, py = x + ox, y + oy
+            if in_b(px, py) and len(s) <= 80:
+                stats["text_total"] += 1
+                texts.append((px, py, h, rot, s, al, 0))
+        sink.texts = []
+        sink.segs = [(a + ox, b + oy, c + ox, d + oy) for a, b, c, d in sink.segs
+                     if in_b(a + ox, b + oy) and in_b(c + ox, d + oy)]
+        sink.fills = [[(x + ox, y + oy) for x, y in poly] for poly in sink.fills
+                      if all(in_b(x + ox, y + oy) for x, y in poly)]
+
+    return {
+        "wires": wires, "fixtures": fixtures, "syms": syms, "ldbs": ldb_pts,
+        "ckt_texts": ckt_texts, "panel_pts": panel_pts, "texts": texts,
+        "tick": tick, "ann": ann, "leg": leg, "stats": stats,
+    }
 
 
 def pt_seg_dist2(px, py, x1, y1, x2, y2):
@@ -689,9 +733,12 @@ def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
     kinds = ("normal", "emerg") if mode == "light" else ("power",)
 
     ckt_groups = defaultdict(lambda: {"labels": [], "fixtures": [], "wires": [], "kind": "normal"})
+    kind_votes = defaultdict(Counter)
     for cx, cy, label, tkind, _ in ckt_texts:
         ckt_groups[label]["labels"].append((cx, cy))
-        ckt_groups[label]["kind"] = tkind
+        kind_votes[label][tkind] += 1
+    for label, votes in kind_votes.items():
+        ckt_groups[label]["kind"] = votes.most_common(1)[0][0]   # majority, not last-text-wins
 
     unlinked_fixtures = []
     bg_wires = []
@@ -898,7 +945,7 @@ def to_int_xy(x, y, bounds, w, h):
 
 
 def pack_segments_flat(segs, bounds, w, h, min_len=2):
-    """Pack segments into compact flat integer array [x1,y1,x2,y2,...] with degenerate filtering."""
+    """Pack ARCHITECTURE segments into a compact flat integer array [x1,y1,x2,y2,...]."""
     out = []
     seen = set()
     bx0, bx1, by0, by1 = bounds
@@ -921,16 +968,91 @@ def pack_segments_flat(segs, bounds, w, h, min_len=2):
     return out
 
 
+def make_proj(bounds, w, h):
+    """Model-space mm -> canvas units (Y down), kept at 0.1 unit (~3mm) precision."""
+    bx0, bx1, by0, by1 = bounds
+    kx = w / max(1.0, bx1 - bx0)
+    ky = h / max(1.0, by1 - by0)
+
+    def proj(x, y):
+        return _num((x - bx0) * kx), _num((by1 - y) * ky)
+    return proj
+
+
+def pack_flat(segs, proj):
+    """Electrical segments -> flat [x1,y1,x2,y2,...]. Nothing is dropped except exact duplicates
+    and zero-length segments (no minimum-length filter: strand ticks are only ~200mm long)."""
+    out = []
+    seen = set()
+    for x1, y1, x2, y2, *_ in segs:
+        a = proj(x1, y1)
+        b = proj(x2, y2)
+        if a == b:
+            continue
+        k = (a, b) if a <= b else (b, a)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.extend((a[0], a[1], b[0], b[1]))
+    return out
+
+
+def pack_fills(fills, proj):
+    out = []
+    for poly in fills:
+        flat = []
+        for x, y in poly:
+            flat.extend(proj(x, y))
+        if len(flat) >= 6:
+            out.append(flat)
+    return out
+
+
+def pack_texts(texts, proj, mm_per_unit):
+    """-> [[x, y, h, str, cls, rot, align], ...] (trailing zero fields trimmed)."""
+    out = []
+    seen = set()
+    for x, y, h, rot, s, al, cls in texts:
+        px, py = proj(x, y)
+        hh = _num((h if h and h > 0 else 250.0) / mm_per_unit, 2)
+        key = (px, py, s)
+        if key in seen:
+            continue
+        seen.add(key)
+        item = [px, py, hh, s, cls, int(round(-rot)) % 360, al]
+        while len(item) > 4 and not item[-1]:
+            item.pop()
+        out.append(item)
+    return out
+
+
+def pack_instance(x, y, bl, rot, sx, sy, proj):
+    px, py = proj(x, y)
+    item = [px, py, bl, rot, sx, sy]
+    if sx == 1 and sy == 1:
+        item = item[:4]
+        if not rot:
+            item.pop()
+    else:
+        item[4], item[5] = _num(sx, 3), _num(sy, 3)
+    return item
+
+
+def parse_args():
+    ap = argparse.ArgumentParser(description="Build assets/floors/*.json from the electrical DXFs.")
+    ap.add_argument("--dxf-dir", default=DXF_DIR, help="folder with {FLOOR}_light.dxf / {FLOOR}_power.dxf / xr__*.dxf")
+    ap.add_argument("--panels", default=PANELS_DXF, help="panel schedule DXF (EE-235~282)")
+    ap.add_argument("--out", default=OUT_DIR, help="output folder (assets/floors)")
+    ap.add_argument("--floors", default="", help="comma separated floor codes to rebuild (default: all)")
+    return ap.parse_args()
+
+
 def main():
+    global DXF_DIR, PANELS_DXF, OUT_DIR
+    args = parse_args()
+    DXF_DIR, PANELS_DXF, OUT_DIR = args.dxf_dir, args.panels, args.out
+    only_floors = {c.strip().upper() for c in args.floors.split(",") if c.strip()}
     os.makedirs(OUT_DIR, exist_ok=True)
-    # Remove obsolete raster WebP drawings (completely replaced by pure vector JSONs!)
-    removed_webp = 0
-    for fn in os.listdir(OUT_DIR):
-        if fn.endswith(".webp"):
-            os.remove(os.path.join(OUT_DIR, fn))
-            removed_webp += 1
-    if removed_webp:
-        print(f"Cleaned up {removed_webp} obsolete raster WebP files.")
 
     print("Parsing panels from", PANELS_DXF)
     panels = parse_panels()
@@ -943,6 +1065,8 @@ def main():
     cross_errors = 0
 
     for code, label, xr_file, dx, dy, y_band, l_off, p_off in FLOOR_META:
+        if only_floors and code not in only_floors:
+            continue
         print(f"\n=== Processing {code} ({label}) ===")
         cache_key = (xr_file, dx, dy, y_band)
         if cache_key not in arch_cache:
@@ -961,8 +1085,9 @@ def main():
         w = COORD_W
         h = max(2000, int(round(w * span_y / span_x)))
         mm_per_unit = span_x / w
+        proj = make_proj(bounds, w, h)
 
-        # 1. Save pure lossless architectural vector JSON
+        # 1. Architectural vector JSON
         arch_flat = pack_segments_flat(arch_segs, bounds, w, h, min_len=3)
         arch_path = os.path.join(OUT_DIR, f"{code}-arch.json")
         arch_bytes = json.dumps({"w": w, "h": h, "s": arch_flat}, separators=(",", ":")).encode("utf-8")
@@ -978,9 +1103,9 @@ def main():
 
         for mode, off in [("light", l_off), ("power", p_off)]:
             dxf_path = os.path.join(DXF_DIR, f"{code}_{mode}.dxf")
-            wires, fixtures, ckt_texts, panel_pts, ldb_pts = extract_elec(
-                dxf_path, off[0], off[1], mode, bounds, mm_per_unit, floor_blocks
-            )
+            ex = extract_elec(dxf_path, off[0], off[1], mode, bounds, mm_per_unit, floor_blocks)
+            wires, fixtures, ckt_texts = ex["wires"], ex["fixtures"], ex["ckt_texts"]
+            panel_pts, ldb_pts, stats = ex["panel_pts"], ex["ldbs"], ex["stats"]
 
             for px, py, pname in panel_pts:
                 if pname not in floor_panel_coords:
@@ -1019,13 +1144,12 @@ def main():
 
                 fx_objs = []
                 f_counts = Counter()
-                for fx, fy, bl, flbl, fk, rot_svg in grp["fixtures"]:
-                    ix, iy = to_int_xy(fx, fy, bounds, w, h)
-                    fx_objs.append([ix, iy, bl, rot_svg] if rot_svg else [ix, iy, bl])
+                for fx, fy, bl, flbl, fk, rot_svg, fsx, fsy in grp["fixtures"]:
+                    fx_objs.append(pack_instance(fx, fy, bl, rot_svg, fsx, fsy, proj))
                     f_counts[flbl] += 1
                 linked_fx_total += len(fx_objs)
 
-                w_flat = pack_segments_flat(grp["wires"], bounds, w, h, min_len=2)
+                w_flat = pack_flat(grp["wires"], proj)
                 summary = ", ".join(f"{k} ×{v}" for k, v in f_counts.most_common(3)) if f_counts else ""
                 is_emerg = (grp["kind"] == "emerg") or bool(EMERG_CKT_RE.match(ckt_id))
                 ck_kind = "비상전등" if (mode == "light" and is_emerg) else ("일반전등" if mode == "light" else "전열")
@@ -1079,17 +1203,30 @@ def main():
                 circuits_out.append(entry)
 
             # Separate unlinked fixtures cleanly (never forced into wrong circuits!)
+            # [x, y, blk, rot, label, kindCode, sx, sy]
             unlinked_out = []
-            for fx, fy, bl, flbl, fk, rot_svg in unlinked_fx:
-                ix, iy = to_int_xy(fx, fy, bounds, w, h)
-                unlinked_out.append([ix, iy, bl, rot_svg, flbl, 1 if fk == "emerg" else (2 if fk == "power" else 0)])
+            for fx, fy, bl, flbl, fk, rot_svg, fsx, fsy in unlinked_fx:
+                px, py = proj(fx, fy)
+                item = [px, py, bl, rot_svg, flbl, 1 if fk == "emerg" else (2 if fk == "power" else 0)]
+                if fsx != 1 or fsy != 1:
+                    item.extend((_num(fsx, 3), _num(fsy, 3)))
+                unlinked_out.append(item)
 
-            bg_n = pack_segments_flat([s for s in bg_wires if s[4] == "normal"], bounds, w, h, min_len=2)
-            bg_e = pack_segments_flat([s for s in bg_wires if s[4] == "emerg"], bounds, w, h, min_len=2)
-            bg_p = pack_segments_flat([s for s in bg_wires if s[4] == "power"], bounds, w, h, min_len=2)
-            ldb_out = [list(to_int_xy(lx, ly, bounds, w, h)) + ([r] if r else []) for lx, ly, r in ldb_pts]
+            bg_n = pack_flat([s for s in bg_wires if s[4] == "normal"], proj)
+            bg_e = pack_flat([s for s in bg_wires if s[4] == "emerg"], proj)
+            bg_p = pack_flat([s for s in bg_wires if s[4] == "power"], proj)
+            ldb_out = []  # [x, y, rot, sx, sy] (trailing defaults trimmed)
+            for lx, ly, r, lsx, lsy in ldb_pts:
+                it = list(proj(lx, ly))
+                scaled = lsx != 1 or lsy != 1
+                if r or scaled:
+                    it.append(r)
+                if scaled:
+                    it.extend((_num(lsx, 3), _num(lsy, 3)))
+                ldb_out.append(it)
+            sym_out = [pack_instance(sx_, sy_, bl, r, ssx, ssy, proj) for sx_, sy_, bl, r, ssx, ssy in ex["syms"]]
 
-            mode_data[mode] = {
+            md = {
                 "fixtures": len(fixtures),
                 "linkedFixtures": linked_fx_total,
                 "unlinkedFixtures": len(unlinked_out),
@@ -1099,12 +1236,37 @@ def main():
                 "ldbs": ldb_out,
                 "unlinked": unlinked_out,
                 "circuits": circuits_out,
+                # --- faithful drawing content (v2) ---
+                "syms": sym_out,                              # switches etc: [x, y, blk, rot, sx, sy]
+                "tk": pack_flat(ex["tick"].segs, proj),       # strand-count ticks / arrows
+                "tkF": pack_fills(ex["tick"].fills, proj),
+                "an": pack_flat(ex["ann"].segs, proj),        # every other electrical annotation
+                "anF": pack_fills(ex["ann"].fills, proj),
+                "lg": pack_flat(ex["leg"].segs, proj),        # fixture-schedule callout boxes
+                "lgF": pack_fills(ex["leg"].fills, proj),
+                "tx": pack_texts(ex["texts"], proj, mm_per_unit),
             }
+            mode_data[mode] = md
             matched_n = sum(1 for c in circuits_out if c["panel"])
+            ckt_w = sum(len(c.get("w", ())) for c in circuits_out) // 4
             print(
                 f"  {mode:5s}: fx={len(fixtures):4d} (linked={linked_fx_total:4d}, unlinked={len(unlinked_out):3d}) "
-                f"| wires={len(wires):5d} | ckts={len(circuits_out):3d} (panel={matched_n})"
+                f"| syms={len(sym_out):4d} | wires={len(wires):5d} (ckt={ckt_w}, bg={(len(bg_n)+len(bg_e)+len(bg_p))//4}) "
+                f"| ckts={len(circuits_out):3d} (panel={matched_n})"
             )
+            print(
+                f"         ticks={stats['ticks']:4d} blocks ({len(md['tk'])//4} segs) | annot={len(md['an'])//4} segs, "
+                f"{len(md['anF'])+len(md['tkF'])} fills | legend={len(md['lg'])//4} segs | texts={len(md['tx'])}"
+            )
+            if stats["unknown_blocks"]:
+                print("         drawn-as-is (unregistered) blocks:",
+                      ", ".join(f"{k}×{v}" for k, v in stats["unknown_blocks"].most_common(12)))
+            if stats["annot_layers"]:
+                print("         unclassified layers kept as annotation:",
+                      ", ".join(f"{k}({v})" for k, v in stats["annot_layers"].most_common(12)))
+            if stats["excluded_layers"]:
+                print("         EXCLUDED layers:",
+                      ", ".join(f"{k}({v})" for k, v in stats["excluded_layers"].most_common(12)))
 
         floor_panels = []
         for p in panels:
@@ -1141,6 +1303,7 @@ def main():
         floor_panels.sort(key=p_sort)
 
         floor_obj = {
+            "v": 2,
             "code": code,
             "name": label,
             "w": w,
@@ -1168,6 +1331,9 @@ def main():
             "panels": len(floor_panels),
         })
 
+    if only_floors:
+        print(f"\nPartial build ({', '.join(sorted(only_floors))}): index.json left untouched. cross_errors={cross_errors}")
+        return
     idx_path = os.path.join(OUT_DIR, "index.json")
     with open(idx_path, "w", encoding="utf-8") as f:
         json.dump({"floors": global_floors, "search": global_search}, f, ensure_ascii=False, separators=(",", ":"))

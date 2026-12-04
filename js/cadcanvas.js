@@ -5,6 +5,9 @@
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 12;
+// Small screens start from a much smaller fit scale, so 1200% alone would leave the CAD texts
+// and strand-count ticks unreadable there: always allow zooming in to this many px per world unit.
+const MAX_SCALE_PX = 1.5;
 
 function isDarkTheme() {
   const dt = document.documentElement.getAttribute("data-theme");
@@ -18,10 +21,15 @@ function getPalette(dark) {
     return {
       bg: "#081326",
       arch: "rgba(148, 197, 255, 0.24)",
-      wireN: "rgba(96, 165, 250, 0.52)",
-      wireE: "rgba(251, 113, 133, 0.56)",
-      wireP: "rgba(45, 212, 191, 0.54)",
-      wireBg: "rgba(148, 163, 184, 0.26)",
+      wireN: "rgba(96, 165, 250, 0.74)",
+      wireE: "rgba(251, 113, 133, 0.76)",
+      wireP: "rgba(45, 212, 191, 0.74)",
+      tick: "rgba(226, 232, 240, 0.82)",
+      ann: "rgba(148, 163, 184, 0.66)",
+      annFill: "rgba(148, 163, 184, 0.55)",
+      legend: "rgba(148, 163, 184, 0.45)",
+      sym: "#a5b4c8",
+      text: "rgba(203, 213, 225, 0.88)",
       fxN: "#60a5fa",
       fxNFill: "rgba(59, 130, 246, 0.28)",
       fxE: "#fb7185",
@@ -58,10 +66,15 @@ function getPalette(dark) {
   return {
     bg: "#f8fafc",
     arch: "#bccad9",
-    wireN: "rgba(37, 99, 235, 0.44)",
-    wireE: "rgba(225, 29, 72, 0.48)",
-    wireP: "rgba(13, 148, 136, 0.5)",
-    wireBg: "rgba(148, 163, 184, 0.32)",
+    wireN: "rgba(37, 99, 235, 0.68)",
+    wireE: "rgba(225, 29, 72, 0.7)",
+    wireP: "rgba(13, 148, 136, 0.72)",
+    tick: "rgba(30, 41, 59, 0.8)",
+    ann: "rgba(71, 85, 105, 0.66)",
+    annFill: "rgba(71, 85, 105, 0.55)",
+    legend: "rgba(100, 116, 139, 0.5)",
+    sym: "#475569",
+    text: "rgba(30, 41, 59, 0.88)",
     fxN: "#2563eb",
     fxNFill: "rgba(59, 130, 246, 0.22)",
     fxE: "#e11d48",
@@ -106,25 +119,52 @@ function buildSegPath(flat) {
   return p;
 }
 
-function buildBlockPath(b) {
-  if (!b) return null;
+/** Solid hatch / SOLID polygons: [[x,y,x,y,...], ...] -> one Path2D (even-odd fill). */
+function buildFillPath(polys) {
+  if (!polys || !polys.length) return null;
   const p = new Path2D();
+  for (const poly of polys) {
+    if (!poly || poly.length < 6) continue;
+    p.moveTo(poly[0], poly[1]);
+    for (let i = 2; i < poly.length; i += 2) p.lineTo(poly[i], poly[i + 1]);
+    p.closePath();
+  }
+  return p;
+}
+
+/**
+ * Real AutoCAD block definition -> { stroke, fill, texts, r }.
+ * Geometry is in world units relative to the block insertion point, so the INSERT transform
+ * (translate / rotate / scale incl. mirror) reproduces the symbol exactly as drawn in the DWG.
+ */
+function buildBlock(b) {
+  if (!b) return null;
+  const stroke = new Path2D();
   const lines = b.l;
   if (lines) {
     for (let i = 0; i < lines.length; i += 4) {
-      p.moveTo(lines[i], lines[i + 1]);
-      p.lineTo(lines[i + 2], lines[i + 3]);
+      stroke.moveTo(lines[i], lines[i + 1]);
+      stroke.lineTo(lines[i + 2], lines[i + 3]);
     }
   }
   const circs = b.c;
   if (circs) {
     for (let i = 0; i < circs.length; i += 3) {
-      p.moveTo(circs[i] + circs[i + 2], circs[i + 1]);
-      p.arc(circs[i], circs[i + 1], circs[i + 2], 0, Math.PI * 2);
+      stroke.moveTo(circs[i] + circs[i + 2], circs[i + 1]);
+      stroke.arc(circs[i], circs[i + 1], circs[i + 2], 0, Math.PI * 2);
     }
   }
-  return p;
+  // Legacy (v1) data carried hw/hh instead of the reach radius r.
+  const r = b.r || Math.max(b.hw || 0, b.hh || 0) || 12;
+  return { stroke, fill: buildFillPath(b.f), texts: b.t || null, r };
 }
+
+const CAD_FONT = '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+const FONT_K = 1.2;        // CAD text height (cap height) -> CSS font-size
+const MIN_TEXT_PX = 4.2;   // CAD texts appear once they are at least this tall on screen
+const LOD_PX = 2.4;        // symbols whose reach is smaller than this on screen are drawn as dots
+const H_ALIGN = ["left", "center", "right"];
+const V_ALIGN = ["alphabetic", "middle", "top", "bottom"];
 
 function ptSegDist2(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
@@ -174,9 +214,13 @@ export class CadFloorCanvas {
     this.floor = null;
     this.mode = "light";
     this.archPath = null;
-    this.blockPaths = new Map();
-    this.blockMeta = {};
+    this.blocks = new Map(); // blkKey -> { stroke, fill, texts, r }
     this.bgWires = { n: null, e: null, p: null };
+    // Faithful drawing content: strand-count ticks, other annotations, callout boxes, CAD texts
+    this.deco = { tk: null, tkF: null, an: null, anF: null, lg: null, lgF: null };
+    this.texts = [];      // [x, y, h, str, cls, rot, align] sorted by height
+    this.cktTextH = 0;    // typical circuit-name text height (world units)
+    this.cktTextGrid = new Map();
     this.cktWirePaths = new Map();
     this.cktById = new Map();
     this.panelById = new Map();
@@ -185,7 +229,10 @@ export class CadFloorCanvas {
     this.visibleLabels = []; // [{type, id, ckt|panel, x, y, w, h}]
 
     // CAD Layer visibility toggles
-    this.layers = { arch: true, wires: true, fixtures: true, labels: true, unlinked: true };
+    this.layers = {
+      arch: true, wires: true, fixtures: true, labels: true, unlinked: true,
+      annot: true, text: true, legend: true,
+    };
 
     // Selection & hover
     this.selectedCktId = null;
@@ -338,7 +385,7 @@ export class CadFloorCanvas {
         e.preventDefault();
         const m = touchMid(e);
         const minS = this.fitScale * MIN_ZOOM;
-        const maxS = this.fitScale * MAX_ZOOM;
+        const maxS = this._maxScale();
         const nextS = Math.max(minS, Math.min(maxS, this._pinch.s0 * (m.d / this._pinch.d0)));
         this.scale = nextS;
         this.offsetX = m.x - this._pinch.wx * nextS;
@@ -400,7 +447,7 @@ export class CadFloorCanvas {
     if (refit || prevFit <= 0) {
       this.fitToScreen(false);
     } else {
-      this.scale = Math.max(this.fitScale * MIN_ZOOM, Math.min(this.fitScale * MAX_ZOOM, this.fitScale * prevZoom));
+      this.scale = Math.max(this.fitScale * MIN_ZOOM, Math.min(this._maxScale(), this.fitScale * prevZoom));
       this.offsetX = pw / 2 - cx * this.scale;
       this.offsetY = ph / 2 - cy * this.scale;
       this._clampOffset();
@@ -451,11 +498,10 @@ export class CadFloorCanvas {
     this._computeFitScale();
 
     // Compile real AutoCAD block paths once per floor
-    this.blockPaths.clear();
-    this.blockMeta = floorData.blocks || {};
-    for (const [k, b] of Object.entries(this.blockMeta)) {
-      const p = buildBlockPath(b);
-      if (p) this.blockPaths.set(k, p);
+    this.blocks.clear();
+    for (const [k, b] of Object.entries(floorData.blocks || {})) {
+      const blk = buildBlock(b);
+      if (blk) this.blocks.set(k, blk);
     }
 
     const md = floorData[mode];
@@ -464,6 +510,16 @@ export class CadFloorCanvas {
       e: buildSegPath(md.bgWe),
       p: buildSegPath(md.bgWp),
     };
+    this.deco = {
+      tk: buildSegPath(md.tk), tkF: buildFillPath(md.tkF),
+      an: buildSegPath(md.an), anF: buildFillPath(md.anF),
+      lg: buildSegPath(md.lg), lgF: buildFillPath(md.lgF),
+    };
+    // Sorted by height so the text pass changes ctx.font as rarely as possible.
+    this.texts = (md.tx || []).slice().sort((a, b) => a[2] - b[2]);
+    const cktH = this.texts.filter((t) => t[4] === 1).map((t) => t[2]);
+    this.cktTextH = cktH.length ? cktH[cktH.length >> 1] : 0;
+    this.cktTextGrid.clear();
 
     this.cktWirePaths.clear();
     this.cktById.clear();
@@ -491,6 +547,13 @@ export class CadFloorCanvas {
 
     for (const u of md.unlinked || []) {
       addToGrid(this.unlinkedGrid, u[0], u[1], u);
+    }
+
+    // Original CAD circuit-name texts are clickable (they select their circuit).
+    for (const t of this.texts) {
+      if (t[4] !== 1) continue;
+      const ckt = this.cktById.get(t[3]);
+      if (ckt) addToGrid(this.cktTextGrid, t[0], t[1], { ckt, t });
     }
 
     this.panelById.clear();
@@ -544,7 +607,7 @@ export class CadFloorCanvas {
 
   zoomAt(sx, sy, factor) {
     const minS = this.fitScale * MIN_ZOOM;
-    const maxS = this.fitScale * MAX_ZOOM;
+    const maxS = this._maxScale();
     const nextS = Math.max(minS, Math.min(maxS, this.scale * factor));
     const wx = (sx - this.offsetX) / this.scale;
     const wy = (sy - this.offsetY) / this.scale;
@@ -556,15 +619,19 @@ export class CadFloorCanvas {
     this._notifyView();
   }
 
+  _maxScale() {
+    return Math.max(this.fitScale * MAX_ZOOM, MAX_SCALE_PX);
+  }
+
   setZoomFactor(z, sx = this.viewW / 2, sy = this.viewH / 2) {
-    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
-    this.zoomAt(sx, sy, (this.fitScale * clamped) / this.scale);
+    const target = Math.max(this.fitScale * MIN_ZOOM, Math.min(this._maxScale(), this.fitScale * z));
+    this.zoomAt(sx, sy, target / this.scale);
   }
 
   focusPoint(wx, wy, { minZoom = 3.0 } = {}) {
     if (this.viewW <= 0 || this.viewH <= 0) return;
     if (minZoom && this.getZoomFactor() < minZoom) {
-      this.scale = Math.min(this.fitScale * MAX_ZOOM, this.fitScale * minZoom);
+      this.scale = Math.min(this._maxScale(), this.fitScale * minZoom);
     }
     this.offsetX = this.viewW / 2 - wx * this.scale;
     this.offsetY = this.viewH / 2 - wy * this.scale;
@@ -638,8 +705,10 @@ export class CadFloorCanvas {
     this.cb.onViewChange({
       zoomPct: Math.round(this.getZoomFactor() * 100),
       zoomFactor: this.getZoomFactor(),
+      atMaxZoom: this.scale >= this._maxScale() * 0.999,
       shownLabels: shown,
       totalLabels: total,
+      cadNames: this._cktTextsReadable(),
     });
   }
 
@@ -684,25 +753,45 @@ export class CadFloorCanvas {
         }
       }
       if (best) return best;
+    }
 
-      // 3. Check unlinked fixtures (separate!)
-      if (this.layers.unlinked) {
-        let bestU = null;
-        let bestUD2 = hitR2;
-        for (let dx = -rad; dx <= rad; dx++) {
-          for (let dy = -rad; dy <= rad; dy++) {
-            const arr = this.unlinkedGrid.get(`${gx + dx},${gy + dy}`);
-            if (!arr) continue;
-            for (const u of arr) {
-              const d2 = (u[0] - wx) ** 2 + (u[1] - wy) ** 2;
-              if (d2 < bestUD2) {
-                bestUD2 = d2;
-                bestU = { type: "unlinked", id: "", obj: u };
-              }
+    // 3. Check unlinked fixtures (own toggle, independent of the 기구 layer)
+    if (this.layers.unlinked) {
+      let bestU = null;
+      let bestUD2 = hitR2;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          const arr = this.unlinkedGrid.get(`${gx + dx},${gy + dy}`);
+          if (!arr) continue;
+          for (const u of arr) {
+            const d2 = (u[0] - wx) ** 2 + (u[1] - wy) ** 2;
+            if (d2 < bestUD2) {
+              bestUD2 = d2;
+              bestU = { type: "unlinked", id: "", obj: u };
             }
           }
         }
-        if (bestU) return bestU;
+      }
+      if (bestU) return bestU;
+    }
+
+    // 3b. Original CAD circuit-name texts (once they are legible)
+    if (this.layers.labels && this.cktTextH * this.scale * FONT_K >= MIN_TEXT_PX) {
+      const padW = 4 / this.scale;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const arr = this.cktTextGrid.get(`${gx + dx},${gy + dy}`);
+          if (!arr) continue;
+          for (const { ckt, t } of arr) {
+            // Approximate unrotated box around the text anchor (good enough for picking).
+            const tw = t[3].length * t[2] * 0.75;
+            const ha = (t[6] || 0) % 3;
+            const x0 = ha === 1 ? t[0] - tw / 2 : ha === 2 ? t[0] - tw : t[0];
+            if (wx >= x0 - padW && wx <= x0 + tw + padW && wy >= t[1] - t[2] * 1.3 - padW && wy <= t[1] + t[2] * 0.5 + padW) {
+              return { type: "ckt", id: ckt.id, obj: ckt };
+            }
+          }
+        }
       }
     }
 
@@ -789,26 +878,59 @@ export class CadFloorCanvas {
     }
   }
 
-  _drawFixture(ctx, x, y, blkKey, rot, strokeCol, fillCol, lineW, detailed, dashed = false) {
-    const bPath = detailed ? this.blockPaths.get(blkKey) : null;
+  /**
+   * Draws one block instance with its full INSERT transform (rotation, scale, mirror).
+   * `force` draws the real symbol regardless of zoom; otherwise symbols that would be smaller
+   * than LOD_PX on screen fall back to a dot. Off-screen instances are skipped.
+   */
+  _drawFixture(ctx, x, y, blkKey, rot, sx, sy, strokeCol, lineW, force = false, dashed = false) {
+    sx = sx || 1;
+    sy = sy || 1;
+    const blk = this.blocks.get(blkKey);
+    const sc = Math.max(Math.abs(sx), Math.abs(sy));
+    const reach = (blk ? blk.r * sc : 12) + 40;
+    const px = x * this.scale + this.offsetX;
+    const py = y * this.scale + this.offsetY;
+    const m = reach * this.scale;
+    if (px < -m || px > this.viewW + m || py < -m || py > this.viewH + m) return;
+
+    const useBlock = blk && (force || blk.r * sc * this.scale >= LOD_PX);
     ctx.save();
     ctx.translate(x, y);
     if (rot) ctx.rotate((rot * Math.PI) / 180);
-    if (dashed) ctx.setLineDash([4 / this.scale, 3 / this.scale]);
 
-    if (bPath) {
-      // Draw actual AutoCAD block vector symbol!
-      const meta = this.blockMeta[blkKey];
-      if (meta) {
-        ctx.fillStyle = fillCol;
-        ctx.fillRect(-meta.hw, -meta.hh, meta.hw * 2, meta.hh * 2);
+    if (useBlock) {
+      // Actual AutoCAD block geometry, exactly as inserted in the DWG.
+      if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+      if (dashed) ctx.setLineDash([4 / this.scale / sc, 3 / this.scale / sc]);
+      if (blk.fill) {
+        ctx.fillStyle = strokeCol;
+        ctx.fill(blk.fill, "evenodd"); // solid hatch (e.g. emergency fixture half-fill)
       }
       ctx.strokeStyle = strokeCol;
-      ctx.lineWidth = lineW;
-      ctx.stroke(bPath);
+      ctx.lineWidth = lineW / sc;
+      ctx.stroke(blk.stroke);
+      if (blk.texts && this.layers.text) {
+        ctx.setLineDash([]);
+        ctx.fillStyle = strokeCol;
+        for (const t of blk.texts) {
+          if (t[2] * sc * this.scale * FONT_K < MIN_TEXT_PX) continue;
+          const al = t[4] || 0;
+          ctx.save();
+          ctx.translate(t[0], t[1]);
+          if (t[5]) ctx.rotate((t[5] * Math.PI) / 180);
+          if (sx < 0 || sy < 0) ctx.scale(sx < 0 ? -1 : 1, sy < 0 ? -1 : 1); // keep letters readable when mirrored
+          ctx.font = `${t[2] * FONT_K}px ${CAD_FONT}`;
+          ctx.textAlign = H_ALIGN[al % 3];
+          ctx.textBaseline = V_ALIGN[Math.floor(al / 3)] || "alphabetic";
+          ctx.fillText(t[3], 0, 0);
+          ctx.restore();
+        }
+      }
     } else {
-      // Ultra-crisp delicate overview symbol when zoomed out
-      const r = Math.max(8, 2.0 / this.scale);
+      // Overview dot while the real symbol would be too small to read
+      if (dashed) ctx.setLineDash([4 / this.scale, 3 / this.scale]);
+      const r = Math.max(6, 1.8 / this.scale);
       ctx.fillStyle = strokeCol;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -838,7 +960,8 @@ export class CadFloorCanvas {
     const md = this.floor[this.mode];
     const hasFocus = Boolean(this.selectedCktId || (this.panelFocus && this.selectedPanelId) || this.selectedUnlinked);
     const hovCktId = this.hovered?.type === "ckt" ? this.hovered.id : null;
-    const detailed = this.scale * 22 >= 3.2; // Reveal full real AutoCAD block linework as soon as readable!
+    // Non-selected content is only softened (not hidden) while something is selected.
+    const DIM = 0.45;
 
     ctx.save();
     ctx.translate(this.offsetX, this.offsetY);
@@ -852,15 +975,38 @@ export class CadFloorCanvas {
       ctx.stroke(this.archPath);
     }
 
+    // 1b. Fixture-schedule callout boxes ("Type" layer) and every other electrical annotation
+    const thinLW = Math.max(0.5, 0.9 / this.scale);
+    if (this.layers.legend && (this.deco.lg || this.deco.lgF)) {
+      ctx.save();
+      ctx.globalAlpha = hasFocus ? DIM : 1;
+      ctx.lineWidth = thinLW;
+      ctx.strokeStyle = pal.legend;
+      ctx.fillStyle = pal.legend;
+      if (this.deco.lgF) ctx.fill(this.deco.lgF, "evenodd");
+      if (this.deco.lg) ctx.stroke(this.deco.lg);
+      ctx.restore();
+    }
+    if (this.layers.annot && (this.deco.an || this.deco.anF)) {
+      ctx.save();
+      ctx.globalAlpha = hasFocus ? DIM : 1;
+      ctx.lineWidth = thinLW;
+      ctx.strokeStyle = pal.ann;
+      ctx.fillStyle = pal.annFill;
+      if (this.deco.anF) ctx.fill(this.deco.anF, "evenodd");
+      if (this.deco.an) ctx.stroke(this.deco.an);
+      ctx.restore();
+    }
+
     // 2. Electrical Wiring Vectors (strictly per-circuit & per-kind)
     if (this.layers.wires) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       const baseLW = Math.max(1.1, 1.35 / this.scale);
 
-      // Unassigned background conduits
+      // Wires the tracer could not assign to a circuit (still real wiring: same colours)
       ctx.save();
-      ctx.globalAlpha = hasFocus ? 0.16 : 0.72;
+      ctx.globalAlpha = hasFocus ? DIM : 0.9;
       ctx.lineWidth = baseLW;
       if (this.bgWires.n) { ctx.strokeStyle = pal.wireN; ctx.stroke(this.bgWires.n); }
       if (this.bgWires.e) { ctx.strokeStyle = pal.wireE; ctx.stroke(this.bgWires.e); }
@@ -877,7 +1023,7 @@ export class CadFloorCanvas {
         if (isSel) continue; // Drawn on top with luminous highlight below
 
         ctx.save();
-        ctx.globalAlpha = hasFocus && !isPanelMatch && !isHov ? 0.16 : 1;
+        ctx.globalAlpha = hasFocus && !isPanelMatch && !isHov ? DIM : 1;
         ctx.strokeStyle = isHov
           ? pal.hiSky
           : (c.kind === "비상전등" ? pal.wireE : (c.kind === "전열" ? pal.wireP : pal.wireN));
@@ -887,32 +1033,50 @@ export class CadFloorCanvas {
       }
     }
 
+    // 2b. Strand-count ticks (가닥수) and home-run arrows, drawn on top of the wiring
+    if (this.layers.annot && (this.deco.tk || this.deco.tkF)) {
+      ctx.save();
+      ctx.globalAlpha = hasFocus ? 0.6 : 1;
+      ctx.lineCap = "butt";
+      ctx.lineWidth = Math.max(0.55, 1.0 / this.scale);
+      ctx.strokeStyle = pal.tick;
+      ctx.fillStyle = pal.tick;
+      if (this.deco.tkF) ctx.fill(this.deco.tkF, "evenodd");
+      if (this.deco.tk) ctx.stroke(this.deco.tk);
+      ctx.restore();
+    }
+
+    const fxLW = Math.max(1.0, 1.3 / this.scale);
+
+    // 3a. Unlinked fixtures (own toggle; distinct muted dashed style)
+    if (this.layers.unlinked) {
+      for (const u of md.unlinked || []) {
+        const isSelU = this.selectedUnlinked && this.selectedUnlinked[0] === u[0] && this.selectedUnlinked[1] === u[1];
+        ctx.save();
+        ctx.globalAlpha = hasFocus && !isSelU ? 0.4 : 0.8;
+        this._drawFixture(ctx, u[0], u[1], u[2], u[3] || 0, u[6], u[7], isSelU ? pal.hiSky : pal.unlinked, fxLW, false, true);
+        ctx.restore();
+      }
+    }
+
     // 3. Individual Fixture Objects (real AutoCAD block vector geometries!)
     if (this.layers.fixtures) {
-      const fxLW = Math.max(1.0, 1.3 / this.scale);
-
       // Panel cabinets (ldb)
       for (const ldb of md.ldbs || []) {
         ctx.save();
-        ctx.globalAlpha = hasFocus ? 0.35 : 0.9;
-        this._drawFixture(ctx, ldb[0], ldb[1], "ldb", ldb[2] || 0, pal.ldb, pal.ldbFill, fxLW * 1.15, true, false);
+        ctx.globalAlpha = hasFocus ? 0.6 : 0.95;
+        this._drawFixture(ctx, ldb[0], ldb[1], "ldb", ldb[2] || 0, ldb[3], ldb[4], pal.ldb, fxLW * 1.15, true, false);
         ctx.restore();
       }
 
-      // Separate Unlinked Fixtures (distinct muted dashed style!)
-      if (this.layers.unlinked) {
-        for (const u of md.unlinked || []) {
-          const isSelU = this.selectedUnlinked && this.selectedUnlinked[0] === u[0] && this.selectedUnlinked[1] === u[1];
-          ctx.save();
-          ctx.globalAlpha = hasFocus && !isSelU ? 0.18 : 0.72;
-          this._drawFixture(
-            ctx, u[0], u[1], u[2], u[3] || 0,
-            isSelU ? pal.hiSky : pal.unlinked,
-            isSelU ? pal.hiSkyFill : pal.unlinkedFill,
-            fxLW, detailed, true
-          );
-          ctx.restore();
+      // Switches, junction boxes and other symbols that are drawn but not circuit-traced
+      if (md.syms && md.syms.length) {
+        ctx.save();
+        ctx.globalAlpha = hasFocus ? DIM : 1;
+        for (const s of md.syms) {
+          this._drawFixture(ctx, s[0], s[1], s[2], s[3] || 0, s[4], s[5], pal.sym, fxLW, false, false);
         }
+        ctx.restore();
       }
 
       // Linked Circuit Fixtures
@@ -925,14 +1089,10 @@ export class CadFloorCanvas {
         const strokeCol = isHov
           ? pal.hiSky
           : (c.kind === "비상전등" ? pal.fxE : (c.kind === "전열" ? pal.fxP : pal.fxN));
-        const fillCol = isHov
-          ? pal.hiSkyFill
-          : (c.kind === "비상전등" ? pal.fxEFill : (c.kind === "전열" ? pal.fxPFill : pal.fxNFill));
-
         ctx.save();
-        ctx.globalAlpha = hasFocus && !isPanelMatch && !isHov ? 0.2 : 1;
+        ctx.globalAlpha = hasFocus && !isPanelMatch && !isHov ? DIM : 1;
         for (const fx of c.fx || []) {
-          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, strokeCol, fillCol, isHov ? fxLW * 1.35 : fxLW, detailed, false);
+          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, fx[4], fx[5], strokeCol, isHov ? fxLW * 1.35 : fxLW, false, false);
         }
         ctx.restore();
       }
@@ -995,7 +1155,7 @@ export class CadFloorCanvas {
       }
 
       // 4d. Selected circuit's fixtures + gentle breathing sky-blue pulse ripples!
-      const fxLW = Math.max(1.4, 1.75 / this.scale);
+      const selLW = Math.max(1.4, 1.75 / this.scale);
       for (const fx of fxs) {
         // Expanding soft sky ripple
         const rBase = Math.max(24, 9 / this.scale);
@@ -1015,7 +1175,7 @@ export class CadFloorCanvas {
         ctx.restore();
 
         if (fx[2]) {
-          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, pal.hiSky, pal.hiSkyFill, fxLW, true, false);
+          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, fx[4], fx[5], pal.hiSky, selLW, true, false);
         }
       }
     } else if (this.panelFocus && this.selectedPanelId) {
@@ -1047,6 +1207,10 @@ export class CadFloorCanvas {
       ctx.restore();
     }
 
+    // 4e. Original CAD texts at their drawn position, size and rotation: circuit names beside
+    // each fixture, switch letters, control numbers, room / panel names ...
+    this._drawCadTexts(ctx, pal, hasFocus);
+
     ctx.restore(); // Back to crisp screen-pixel coordinates for labels!
 
     // 5. Collision-Free Screen-Space Circuit & Panel Labels (0 overlaps at every zoom!)
@@ -1055,11 +1219,78 @@ export class CadFloorCanvas {
 
     const shownCkts = this.visibleLabels.filter((l) => l.type === "ckt").length;
     const zPct = Math.round(this.getZoomFactor() * 100);
-    const vKey = `${zPct}:${shownCkts}:${this.layers.labels}`;
+    const vKey = `${zPct}:${shownCkts}:${this.layers.labels}:${this._cktTextsReadable()}`;
     if (vKey !== this._lastViewKey) {
       this._lastViewKey = vKey;
       this._notifyView();
     }
+  }
+
+  /** True once the original per-fixture circuit-name texts are comfortably readable. */
+  _cktTextsReadable() {
+    return this.layers.labels && this.cktTextH * this.scale * FONT_K >= 6.5;
+  }
+
+  /** World-space pass (ctx already carries the pan/zoom transform). */
+  _drawCadTexts(ctx, pal, hasFocus) {
+    const showCkt = this.layers.labels;
+    const showOther = this.layers.text;
+    if ((!showCkt && !showOther) || !this.texts.length) return;
+    const minH = MIN_TEXT_PX / (this.scale * FONT_K);
+    const texts = this.texts;
+    // Binary search the first text tall enough to be legible (texts are sorted by height).
+    let lo = 0;
+    let hi = texts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (texts[mid][2] < minH) lo = mid + 1; else hi = mid;
+    }
+    if (lo >= texts.length) return;
+
+    const wx0 = -this.offsetX / this.scale;
+    const wy0 = -this.offsetY / this.scale;
+    const wx1 = wx0 + this.viewW / this.scale;
+    const wy1 = wy0 + this.viewH / this.scale;
+    let fontH = -1;
+    ctx.save();
+    for (let i = lo; i < texts.length; i++) {
+      const t = texts[i];
+      const h = t[2];
+      const cls = t[4] || 0;
+      if (cls === 1 ? !showCkt : !showOther) continue;
+      const m = h * (t[3].length + 2);
+      if (t[0] < wx0 - m || t[0] > wx1 + m || t[1] < wy0 - m || t[1] > wy1 + m) continue;
+      if (h !== fontH) {
+        ctx.font = `${h * FONT_K}px ${CAD_FONT}`;
+        fontH = h;
+      }
+      let color = pal.text;
+      let alpha = hasFocus ? 0.5 : 1;
+      if (cls === 1) {
+        const c = this.cktById.get(t[3]);
+        if (c) {
+          const isSel = c.id === this.selectedCktId;
+          const isHov = this.hovered?.type === "ckt" && this.hovered.id === c.id;
+          color = isSel || isHov ? pal.hiSky : (c.kind === "비상전등" ? pal.fxE : (c.kind === "전열" ? pal.fxP : pal.fxN));
+          if (isSel || isHov) alpha = 1;
+        }
+      }
+      const al = t[6] || 0;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.textAlign = H_ALIGN[al % 3];
+      ctx.textBaseline = V_ALIGN[Math.floor(al / 3)] || "alphabetic";
+      if (t[5]) {
+        ctx.save();
+        ctx.translate(t[0], t[1]);
+        ctx.rotate((t[5] * Math.PI) / 180);
+        ctx.fillText(t[3], 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(t[3], t[0], t[1]);
+      }
+    }
+    ctx.restore();
   }
 
   _drawLabels(ctx, pal, dark, hasFocus, pulse) {
@@ -1068,6 +1299,9 @@ export class CadFloorCanvas {
 
     // Always include active selected circuit & hit panel even if labels toggle is off
     const showAll = this.layers.labels;
+    // Zoomed in far enough to read the original CAD circuit names: the summary badges would
+    // only cover the drawing, so keep just the selected circuit's badge.
+    const cadNames = this._cktTextsReadable();
 
     for (const p of this.floor.panels || []) {
       if (p.x == null || p.y == null || p.floorCode !== this.floor.code) continue;
@@ -1086,7 +1320,7 @@ export class CadFloorCanvas {
       const isSel = c.id === this.selectedCktId;
       const isPanelMatch = !this.selectedCktId && this.panelFocus && c.panel === this.selectedPanelId;
       const isHov = this.hovered?.type === "ckt" && this.hovered.id === c.id;
-      if (!showAll && !isSel) continue;
+      if ((!showAll || cadNames) && !isSel) continue;
       const sx = c.x * this.scale + this.offsetX;
       const sy = c.y * this.scale + this.offsetY;
       if (sx < -60 || sx > this.viewW + 60 || sy < -30 || sy > this.viewH + 30) continue;

@@ -168,6 +168,17 @@ const LOD_PX = 2.4;        // symbols whose reach is smaller than this on screen
 const H_ALIGN = ["left", "center", "right"];
 const V_ALIGN = ["alphabetic", "middle", "top", "bottom"];
 
+const ZONE_PALETTE = {
+  "계단실":       { stroke: "#f59e0b", fillDark: "rgba(245, 158, 11, 0.16)", fillLight: "rgba(245, 158, 11, 0.15)", txDark: "#fde68a", txLight: "#92400e" },
+  "엘리베이터":   { stroke: "#ec4899", fillDark: "rgba(236, 72, 153, 0.16)", fillLight: "rgba(236, 72, 153, 0.14)", txDark: "#fbcfe8", txLight: "#9d174d" },
+  "엘리베이터홀": { stroke: "#a855f7", fillDark: "rgba(168, 85, 247, 0.16)", fillLight: "rgba(168, 85, 247, 0.14)", txDark: "#e9d5ff", txLight: "#6b21a8" },
+  "EPS실":        { stroke: "#06b6d4", fillDark: "rgba(6, 182, 212, 0.16)",  fillLight: "rgba(6, 182, 212, 0.14)",  txDark: "#a5f3fc", txLight: "#155e75" },
+  "PS실":         { stroke: "#10b981", fillDark: "rgba(16, 185, 129, 0.16)", fillLight: "rgba(16, 185, 129, 0.14)", txDark: "#a7f3d0", txLight: "#065f46" },
+  "EV기계실":     { stroke: "#f43f5e", fillDark: "rgba(244, 63, 94, 0.16)",  fillLight: "rgba(244, 63, 94, 0.14)",  txDark: "#fecdd3", txLight: "#9f1239" },
+  "ELEV.PIT":     { stroke: "#6366f1", fillDark: "rgba(99, 102, 241, 0.18)", fillLight: "rgba(99, 102, 241, 0.15)", txDark: "#c7d2fe", txLight: "#3730a3" },
+};
+const DEFAULT_ZONE_STYLE = ZONE_PALETTE["계단실"];
+
 function ptSegDist2(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -221,6 +232,10 @@ export class CadFloorCanvas {
     // Faithful drawing content: strand-count ticks, other annotations, callout boxes, CAD texts
     this.rise = [];            // 입상/입하 markers: [x, y, [notes], targetFloorCode|null]
     this.selectedRise = null;
+    this.zones = [];           // 코어·계단실·EV·EPS·PS 입상/입하 구역
+    this.zoneById = new Map();
+    this.zoneFxGrid = new Map();
+    this.selectedZoneId = null;
     this.cats = {}; // object-type category -> { s: Path2D, f: Path2D }  (see tools/elec_dxf.py)
     this.texts = [];      // [x, y, h, str, cls, rot, align] sorted by height
     this.cktTextH = 0;    // typical circuit-name text height (world units)
@@ -234,7 +249,7 @@ export class CadFloorCanvas {
 
     // CAD Layer visibility toggles
     this.layers = {
-      arch: true, wires: true, fixtures: true, labels: true, unlinked: true,
+      arch: true, zones: true, wires: true, fixtures: true, labels: true, unlinked: true,
       tk: true, sw: true, pn: true, tr: true, mk: true, text: true, legend: true,
     };
 
@@ -515,6 +530,9 @@ export class CadFloorCanvas {
       p: buildSegPath(md.bgWp),
     };
     this.rise = md.rise || [];
+    this.zones = floorData.zones || [];
+    this.zoneById.clear();
+    for (const z of this.zones) this.zoneById.set(z.id, z);
     this.cats = {};
     for (const [cat, g] of Object.entries(md.g || {})) {
       this.cats[cat] = { s: buildSegPath(g.s), f: buildFillPath(g.f) };
@@ -529,6 +547,7 @@ export class CadFloorCanvas {
     this.cktById.clear();
     this.fxGrid.clear();
     this.unlinkedGrid.clear();
+    this.zoneFxGrid.clear();
 
     const CELL = 250; // Spatial hash cell in 0..10000 world units
     const addToGrid = (grid, x, y, item) => {
@@ -554,6 +573,11 @@ export class CadFloorCanvas {
       addToGrid(this.unlinkedGrid, u[0], u[1], u);
     }
 
+    for (const zf of md.zoneFx || []) {
+      const z = this.zoneById.get(zf[6]);
+      if (z) addToGrid(this.zoneFxGrid, zf[0], zf[1], { zone: z, fx: zf });
+    }
+
     // Original CAD circuit-name texts are clickable (they select their circuit).
     for (const t of this.texts) {
       if (t[4] !== 1) continue;
@@ -571,6 +595,7 @@ export class CadFloorCanvas {
     this.panelFocus = false;
     this.selectedUnlinked = null;
     this.selectedRise = null;
+    this.selectedZoneId = null;
     this.hovered = null;
     this._stopPulse();
 
@@ -585,13 +610,14 @@ export class CadFloorCanvas {
     this._notifyView();
   }
 
-  setSelection({ cktId = null, panelId = null, panelFocus = false, unlinked = null, rise = null } = {}) {
+  setSelection({ cktId = null, panelId = null, panelFocus = false, unlinked = null, rise = null, zoneId = null } = {}) {
     this.selectedRise = rise;
+    this.selectedZoneId = zoneId;
     this.selectedCktId = cktId;
     this.selectedPanelId = panelId;
     this.panelFocus = panelFocus;
     this.selectedUnlinked = unlinked;
-    if ((cktId || (panelFocus && panelId) || unlinked) && !this._reducedMotion) {
+    if ((cktId || zoneId || (panelFocus && panelId) || unlinked) && !this._reducedMotion) {
       this._startPulse();
     } else {
       this._stopPulse();
@@ -673,15 +699,41 @@ export class CadFloorCanvas {
     this.focusPoint(ckt.x, ckt.y, { minZoom: autoZoom ? 3.0 : 0 });
   }
 
+  focusZone(z, { autoZoom = true } = {}) {
+    if (!z) return;
+    const rects = z.rects || [];
+    if (rects.length && autoZoom) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const r of rects) {
+        if (r[0] < minX) minX = r[0];
+        if (r[1] < minY) minY = r[1];
+        if (r[2] > maxX) maxX = r[2];
+        if (r[3] > maxY) maxY = r[3];
+      }
+      const spanW = Math.max(550, (maxX - minX) * 3.0);
+      const spanH = Math.max(380, (maxY - minY) * 3.0);
+      const idealS = Math.min(this.viewW / spanW, this.viewH / spanH);
+      const targetZ = Math.max(3.2, Math.min(6.5, idealS / this.fitScale));
+      this.scale = Math.min(this._maxScale(), this.fitScale * targetZ);
+      this.offsetX = this.viewW / 2 - ((minX + maxX) / 2) * this.scale;
+      this.offsetY = this.viewH / 2 - ((minY + maxY) / 2) * this.scale;
+      this._clampOffset();
+      this.render();
+      this._notifyView();
+      return;
+    }
+    this.focusPoint(z.x, z.y, { minZoom: autoZoom ? 3.5 : 0 });
+  }
+
   _startPulse() {
     if (this._animRaf) return;
     let last = performance.now();
     const tick = (now) => {
       const dt = Math.min(50, now - last);
       last = now;
-      this._pulsePhase = (this._pulsePhase + dt * 0.0026) % (Math.PI * 2);
+      this._pulsePhase = (this._pulsePhase + dt * 0.0042) % (Math.PI * 2);
       this.render();
-      if (this.selectedCktId || (this.panelFocus && this.selectedPanelId) || this.selectedUnlinked) {
+      if (this.selectedCktId || this.selectedZoneId || (this.panelFocus && this.selectedPanelId) || this.selectedUnlinked) {
         this._animRaf = requestAnimationFrame(tick);
       } else {
         this._animRaf = 0;
@@ -762,7 +814,27 @@ export class CadFloorCanvas {
       if (best) return best;
     }
 
-    // 3. Check unlinked fixtures (own toggle, independent of the 기구 layer)
+    // 3. Check zone fixtures (inside 코어·계단실·EV·EPS·PS 입상/입하 zones)
+    if (this.layers.zones || this.layers.fixtures) {
+      let bestZ = null;
+      let bestZD2 = hitR2;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          const arr = this.zoneFxGrid.get(`${gx + dx},${gy + dy}`);
+          if (!arr) continue;
+          for (const item of arr) {
+            const d2 = (item.fx[0] - wx) ** 2 + (item.fx[1] - wy) ** 2;
+            if (d2 < bestZD2) {
+              bestZD2 = d2;
+              bestZ = { type: "zone", id: item.zone.id, obj: item.zone, fx: item.fx };
+            }
+          }
+        }
+      }
+      if (bestZ) return bestZ;
+    }
+
+    // 3a. Check unlinked fixtures (own toggle, independent of the 기구 layer)
     if (this.layers.unlinked) {
       let bestU = null;
       let bestUD2 = hitR2;
@@ -782,7 +854,7 @@ export class CadFloorCanvas {
       if (bestU) return bestU;
     }
 
-    // 3a. 입상/입하 markers
+    // 3b. 입상/입하 markers
     if (this.layers.mk && this.rise.length) {
       const rr = Math.max(60, 14 / this.scale);
       let bestR = null;
@@ -794,7 +866,7 @@ export class CadFloorCanvas {
       if (bestR) return { type: "rise", id: "", obj: bestR };
     }
 
-    // 3b. Original CAD circuit-name texts (once they are legible)
+    // 3c. Original CAD circuit-name texts (once they are legible)
     if (this.layers.labels && this.cktTextH * this.scale * FONT_K >= MIN_TEXT_PX) {
       const padW = 4 / this.scale;
       for (let dx = -1; dx <= 1; dx++) {
@@ -814,16 +886,12 @@ export class CadFloorCanvas {
       }
     }
 
-    // 4. Check circuit wiring segments (when zoomed in enough to target wires directly)
-    if (this.layers.wires && this.getZoomFactor() >= 1.6) {
-      const md = this.floor[this.mode];
-      const wHitR2 = Math.max(16, 8 / this.scale) ** 2;
-      for (const c of md.circuits) {
-        const w = c.w;
-        if (!w || !w.length) continue;
-        for (let i = 0; i < w.length; i += 4) {
-          if (ptSegDist2(wx, wy, w[i], w[i + 1], w[i + 2], w[i + 3]) <= wHitR2) {
-            return { type: "ckt", id: c.id, obj: c };
+    // 4. Core / vertical-riser zone rectangles (계단실·엘리베이터·EV홀·EPS·PS)
+    if (this.layers.zones && this.zones.length) {
+      for (const z of this.zones) {
+        for (const r of z.rects || []) {
+          if (wx >= r[0] && wx <= r[2] && wy >= r[1] && wy <= r[3]) {
+            return { type: "zone", id: z.id, obj: z };
           }
         }
       }
@@ -857,6 +925,13 @@ export class CadFloorCanvas {
         Object.assign(document.createElement("strong"), { textContent: `${c.id} · ${c.kind}` }),
         Object.assign(document.createElement("span"), { textContent: `${brk}${c.sum ? ` · ${c.sum}` : ""}` }),
       );
+    } else if (hit.type === "zone") {
+      const z = hit.obj;
+      const risers = z.risers?.length ? z.risers.join(", ") : "코어 입상·입하 별도 배선";
+      this.tooltip.replaceChildren(
+        Object.assign(document.createElement("strong"), { textContent: `${z.name} · 입상·입하 구역` }),
+        Object.assign(document.createElement("span"), { textContent: `${risers} · 전등 ${z.lightN || 0} / 전열 ${z.powerN || 0}` }),
+      );
     } else if (hit.type === "rise") {
       const m = hit.obj;
       this.tooltip.replaceChildren(
@@ -889,13 +964,15 @@ export class CadFloorCanvas {
   _handleTap(sx, sy) {
     const hit = this._hitTest(sx, sy);
     if (!hit) {
-      if (this.selectedCktId || this.panelFocus || this.selectedUnlinked || this.selectedRise) {
+      if (this.selectedCktId || this.selectedZoneId || this.panelFocus || this.selectedUnlinked || this.selectedRise) {
         this.cb.onClearSelection?.();
       }
       return;
     }
     if (hit.type === "ckt") {
       this.cb.onSelectCircuit?.(hit.obj, hit.fx || null);
+    } else if (hit.type === "zone") {
+      this.cb.onSelectZone?.(hit.obj);
     } else if (hit.type === "rise") {
       this.cb.onSelectRise?.(hit.obj);
     } else if (hit.type === "panel") {
@@ -985,10 +1062,12 @@ export class CadFloorCanvas {
     if (!this.floor) return;
 
     const md = this.floor[this.mode];
-    const hasFocus = Boolean(this.selectedCktId || (this.panelFocus && this.selectedPanelId) || this.selectedUnlinked);
+    const hasFocus = Boolean(this.selectedCktId || this.selectedZoneId || (this.panelFocus && this.selectedPanelId) || this.selectedUnlinked);
     const hovCktId = this.hovered?.type === "ckt" ? this.hovered.id : null;
+    const hovZoneId = this.hovered?.type === "zone" ? this.hovered.id : null;
+    const pulse = (Math.sin(this._pulsePhase) + 1) / 2; // smooth 0..1
     // Non-selected content is only softened (not hidden) while something is selected.
-    const DIM = 0.45;
+    const DIM = 0.4;
 
     ctx.save();
     ctx.translate(this.offsetX, this.offsetY);
@@ -1000,6 +1079,43 @@ export class CadFloorCanvas {
       ctx.lineWidth = Math.max(0.8, 1.05 / this.scale);
       ctx.lineCap = "round";
       ctx.stroke(this.archPath);
+    }
+
+    // 1a. Core / Vertical-Riser Zones (계단실·엘리베이터·EV홀·EPS·PS 입상/입하 별도 구역)
+    if (this.layers.zones && this.zones.length) {
+      ctx.save();
+      const zLW = Math.max(1.0, 1.35 / this.scale);
+      for (const z of this.zones) {
+        const st = ZONE_PALETTE[z.kind] || DEFAULT_ZONE_STYLE;
+        const isSelZ = z.id === this.selectedZoneId;
+        const isHovZ = z.id === hovZoneId;
+        ctx.globalAlpha = isSelZ ? (0.72 + pulse * 0.28) : (isHovZ ? 0.95 : (hasFocus ? 0.35 : 0.82));
+        ctx.fillStyle = dark ? st.fillDark : st.fillLight;
+        ctx.strokeStyle = st.stroke;
+        ctx.lineWidth = isSelZ ? Math.max(2.2, 2.8 / this.scale) : (isHovZ ? Math.max(1.8, 2.2 / this.scale) : zLW);
+        ctx.setLineDash(isSelZ || isHovZ ? [] : [5 / this.scale, 3 / this.scale]);
+        for (const r of z.rects || []) {
+          ctx.fillRect(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+          ctx.strokeRect(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+        }
+        // Subtle zone label once zoomed in enough (or selected/hovered)
+        const r0 = z.rects?.[0];
+        if (r0) {
+          const rwPx = (r0[2] - r0[0]) * this.scale;
+          const rhPx = (r0[3] - r0[1]) * this.scale;
+          if (isSelZ || isHovZ || (rwPx >= 32 && rhPx >= 16)) {
+            const label = rwPx >= 76 ? z.name : z.kind;
+            const fs = Math.max(9 / this.scale, Math.min(13 / this.scale, (r0[2] - r0[0]) / Math.max(4, label.length * 1.15)));
+            ctx.setLineDash([]);
+            ctx.font = `700 ${fs}px ${CAD_FONT}`;
+            ctx.fillStyle = dark ? st.txDark : st.txLight;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, (r0[0] + r0[2]) / 2, (r0[1] + r0[3]) / 2);
+          }
+        }
+      }
+      ctx.restore();
     }
 
     // 1b. Loose drawing content, one pass per OBJECT TYPE. Each type has its own layer toggle,
@@ -1039,39 +1155,25 @@ export class CadFloorCanvas {
     drawCat("tb", "text", pal.ann, pal.annFill);          // frames/leaders around other text
     drawCat("cb", "labels", pal.ann, pal.annFill);        // frames around circuit names
 
-    // 2. Electrical Wiring Vectors (strictly per-circuit & per-kind)
+    // 2. Electrical Wiring Vectors (neutral CAD background — no per-circuit wire highlight)
     if (this.layers.wires) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      const baseLW = Math.max(1.1, 1.35 / this.scale);
+      const baseLW = Math.max(1.05, 1.25 / this.scale);
 
-      // Wires the tracer could not assign to a circuit (still real wiring: same colours)
       ctx.save();
-      ctx.globalAlpha = hasFocus ? DIM : 0.9;
+      ctx.globalAlpha = hasFocus ? DIM : 0.85;
       ctx.lineWidth = baseLW;
       if (this.bgWires.n) { ctx.strokeStyle = pal.wireN; ctx.stroke(this.bgWires.n); }
       if (this.bgWires.e) { ctx.strokeStyle = pal.wireE; ctx.stroke(this.bgWires.e); }
       if (this.bgWires.p) { ctx.strokeStyle = pal.wireP; ctx.stroke(this.bgWires.p); }
-      ctx.restore();
-
-      // Per-circuit CAD wires
       for (const c of md.circuits) {
         const wp = this.cktWirePaths.get(c.id);
         if (!wp) continue;
-        const isSel = c.id === this.selectedCktId;
-        const isPanelMatch = !this.selectedCktId && this.panelFocus && c.panel === this.selectedPanelId;
-        const isHov = c.id === hovCktId;
-        if (isSel) continue; // Drawn on top with luminous highlight below
-
-        ctx.save();
-        ctx.globalAlpha = hasFocus && !isPanelMatch && !isHov ? DIM : 1;
-        ctx.strokeStyle = isHov
-          ? pal.hiSky
-          : (c.kind === "비상전등" ? pal.wireE : (c.kind === "전열" ? pal.wireP : pal.wireN));
-        ctx.lineWidth = isHov || isPanelMatch ? Math.max(1.8, 2.2 / this.scale) : baseLW;
+        ctx.strokeStyle = c.kind === "비상전등" ? pal.wireE : (c.kind === "전열" ? pal.wireP : pal.wireN);
         ctx.stroke(wp);
-        ctx.restore();
       }
+      ctx.restore();
     }
 
     // 2b. Strand-count ticks (가닥수), drawn on top of the wiring
@@ -1131,9 +1233,9 @@ export class CadFloorCanvas {
       // Linked Circuit Fixtures
       for (const c of md.circuits) {
         const isSel = c.id === this.selectedCktId;
-        const isPanelMatch = !this.selectedCktId && this.panelFocus && c.panel === this.selectedPanelId;
+        const isPanelMatch = !this.selectedCktId && !this.selectedZoneId && this.panelFocus && c.panel === this.selectedPanelId;
         const isHov = c.id === hovCktId;
-        if (isSel) continue; // Drawn vivid on top below
+        if (isSel) continue; // Drawn vivid & blinking on top below
 
         const strokeCol = isHov
           ? pal.hiSky
@@ -1147,99 +1249,90 @@ export class CadFloorCanvas {
       }
     }
 
-    // 4. Decoder-style Soft Highlight Layer (selected circuit / panel / unlinked)
-    const pulse = (Math.sin(this._pulsePhase) + 1) / 2; // smooth 0..1
+    // 3b. Vertical-riser zone fixtures (separated from floor branch circuits)
+    if ((this.layers.zones || this.layers.fixtures) && md.zoneFx?.length) {
+      for (const zf of md.zoneFx) {
+        const zid = zf[6];
+        if (zid === this.selectedZoneId) continue; // Drawn vivid & blinking below
+        const z = this.zoneById.get(zid);
+        const st = ZONE_PALETTE[z?.kind] || DEFAULT_ZONE_STYLE;
+        const isHovZ = zid === hovZoneId;
+        ctx.save();
+        ctx.globalAlpha = hasFocus && !isHovZ ? 0.35 : 0.92;
+        this._drawFixture(ctx, zf[0], zf[1], zf[2], zf[3] || 0, zf[7], zf[8], st.stroke, isHovZ ? fxLW * 1.35 : fxLW, false, false);
+        ctx.restore();
+      }
+    }
+
+    // 4. Fixture-Only Blink/Pulse Highlight Layer (no circuit wire or trace-line highlight!)
+    const blink = 0.28 + 0.72 * pulse; // smooth blinking intensity
     const selCkt = this.selectedCktId ? this.cktById.get(this.selectedCktId) : null;
+    const selZone = this.selectedZoneId ? this.zoneById.get(this.selectedZoneId) : null;
     if (selCkt) {
       const fxs = selCkt.fx && selCkt.fx.length ? selCkt.fx : [[selCkt.x, selCkt.y, "", 0]];
+      const hiCol = selCkt.kind === "비상전등"
+        ? (dark ? "#fb7185" : "#e11d48")
+        : (selCkt.kind === "전열" ? (dark ? "#2dd4bf" : "#0d9488") : (dark ? "#38bdf8" : "#0284c7"));
+      const hiRgb = selCkt.kind === "비상전등"
+        ? "244, 63, 94"
+        : (selCkt.kind === "전열" ? "20, 184, 166" : "56, 189, 248");
+      const selLW = Math.max(1.6, 2.2 / this.scale);
 
-      // 4a. Subtle dashed sky-blue zone box wrapping all fixtures of the circuit
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const f of fxs) {
-        if (f[0] < minX) minX = f[0];
-        if (f[1] < minY) minY = f[1];
-        if (f[0] > maxX) maxX = f[0];
-        if (f[1] > maxY) maxY = f[1];
-      }
-      if (Number.isFinite(minX)) {
-        const pad = Math.max(48, 16 / this.scale);
-        ctx.save();
-        drawRoundedRect(ctx, minX - pad, minY - pad, (maxX - minX) + pad * 2, (maxY - minY) + pad * 2, Math.max(24, 8 / this.scale));
-        ctx.fillStyle = pal.hiSkyZone;
-        ctx.fill();
-        ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.65)" : "rgba(14, 165, 233, 0.58)";
-        ctx.lineWidth = Math.max(1.4, 1.8 / this.scale);
-        ctx.setLineDash([7 / this.scale, 5 / this.scale]);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // 4b. Soft thin trace line to connected panel
-      const panelObj = this.panelById.get(selCkt.panel);
-      if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === this.floor.code) {
-        ctx.save();
-        ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.55)" : "rgba(14, 165, 233, 0.52)";
-        ctx.lineWidth = Math.max(1.5, 2.0 / this.scale);
-        ctx.setLineDash([8 / this.scale, 5 / this.scale]);
-        ctx.beginPath();
-        ctx.moveTo(panelObj.x, panelObj.y);
-        ctx.lineTo(selCkt.x, selCkt.y);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // 4c. Illuminated real CAD wiring of the selected circuit!
-      const selWp = this.cktWirePaths.get(selCkt.id);
-      if (this.layers.wires && selWp) {
-        ctx.save();
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.25)" : "rgba(14, 165, 233, 0.2)";
-        ctx.lineWidth = Math.max(4.5, 6.5 / this.scale);
-        ctx.stroke(selWp);
-        ctx.strokeStyle = pal.hiSky;
-        ctx.lineWidth = Math.max(2.0, 2.4 / this.scale);
-        ctx.stroke(selWp);
-        ctx.restore();
-      }
-
-      // 4d. Selected circuit's fixtures + gentle breathing sky-blue pulse ripples!
-      const selLW = Math.max(1.4, 1.75 / this.scale);
       for (const fx of fxs) {
-        // Expanding soft sky ripple
-        const rBase = Math.max(24, 9 / this.scale);
-        const rRip = rBase + pulse * Math.max(36, 15 / this.scale);
+        // Expanding crisp ripple ring
+        const rBase = Math.max(22, 8.5 / this.scale);
+        const rRip = rBase + pulse * Math.max(38, 16 / this.scale);
         ctx.save();
         ctx.beginPath();
         ctx.arc(fx[0], fx[1], rRip, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.72 - pulse * 0.62).toFixed(3)})`;
-        ctx.lineWidth = Math.max(1.3, 1.8 / this.scale);
+        ctx.strokeStyle = `rgba(${hiRgb}, ${(0.88 - pulse * 0.72).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.6, 2.2 / this.scale);
         ctx.stroke();
 
-        // Soft glowing core halo
+        // Blinking core glow halo
         ctx.beginPath();
-        ctx.arc(fx[0], fx[1], Math.max(18, 6.5 / this.scale), 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(56, 189, 248, ${(0.28 - pulse * 0.1).toFixed(3)})`;
+        ctx.arc(fx[0], fx[1], Math.max(20, (7 + pulse * 3.5) / this.scale), 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${hiRgb}, ${(0.18 + pulse * 0.42).toFixed(3)})`;
         ctx.fill();
         ctx.restore();
 
+        // Vivid blinking fixture symbol
         if (fx[2]) {
-          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, fx[4], fx[5], pal.hiSky, selLW, true, false);
+          ctx.save();
+          ctx.globalAlpha = blink;
+          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, fx[4], fx[5], hiCol, selLW, true, false);
+          ctx.restore();
         }
       }
+    } else if (selZone) {
+      const st = ZONE_PALETTE[selZone.kind] || DEFAULT_ZONE_STYLE;
+      const selLW = Math.max(1.5, 2.0 / this.scale);
+      for (const zf of md.zoneFx || []) {
+        if (zf[6] !== selZone.id) continue;
+        const rRip = Math.max(20, 8 / this.scale) + pulse * Math.max(32, 13 / this.scale);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(zf[0], zf[1], rRip, 0, Math.PI * 2);
+        ctx.strokeStyle = st.stroke;
+        ctx.globalAlpha = Math.max(0.15, 0.85 - pulse * 0.65);
+        ctx.lineWidth = Math.max(1.4, 1.8 / this.scale);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = blink;
+        this._drawFixture(ctx, zf[0], zf[1], zf[2], zf[3] || 0, zf[7], zf[8], st.stroke, selLW, true, false);
+        ctx.restore();
+      }
     } else if (this.panelFocus && this.selectedPanelId) {
-      const panelObj = this.panelById.get(this.selectedPanelId);
+      const selLW = Math.max(1.4, 1.8 / this.scale);
       for (const c of md.circuits) {
         if (c.panel !== this.selectedPanelId) continue;
-        if (panelObj && panelObj.x != null && panelObj.y != null && panelObj.floorCode === this.floor.code) {
+        const col = c.kind === "비상전등" ? pal.fxE : (c.kind === "전열" ? pal.fxP : pal.fxN);
+        for (const fx of c.fx || []) {
           ctx.save();
-          ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.34)" : "rgba(14, 165, 233, 0.3)";
-          ctx.lineWidth = Math.max(1.2, 1.5 / this.scale);
-          ctx.setLineDash([7 / this.scale, 5 / this.scale]);
-          ctx.beginPath();
-          ctx.moveTo(panelObj.x, panelObj.y);
-          ctx.lineTo(c.x, c.y);
-          ctx.stroke();
+          ctx.globalAlpha = blink;
+          this._drawFixture(ctx, fx[0], fx[1], fx[2], fx[3] || 0, fx[4], fx[5], col, selLW, true, false);
           ctx.restore();
         }
       }

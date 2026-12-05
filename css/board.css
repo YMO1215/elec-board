@@ -4131,6 +4131,7 @@ dialog.cal.account > .cal-inner .modal-head {
 
 .ef-chips .chip { font-size: 12.5px; min-height: 28px; padding: 0 10px; }
 .ef-brk-card .brk-core.is-emerg { background: var(--destructive); }
+.ef-brk-card .brk-core.is-zone { background: #d97706; }
 .ef-brk-card .brk-core.is-unlinked { background: #64748b; }
 .ef-brk-card.is-unlinked { cursor: default; }
 
@@ -4249,6 +4250,7 @@ dialog.cal.account > .cal-inner .modal-head {
 .ef-dot.is-emerg { background: #e11d48; border-radius: 2px; }
 .ef-dot.is-power { background: #0d9488; border-radius: 2px; }
 .ef-dot.is-panel { background: #5e6ad2; border-radius: 2px; }
+.ef-dot.is-zone { background: #f59e0b; border-radius: 2px; }
 .ef-dot.is-unlinked {
   background: transparent;
   border: 1.5px dashed #64748b;

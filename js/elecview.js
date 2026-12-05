@@ -7,8 +7,8 @@ import { CadFloorCanvas } from "./cadcanvas.js";
 import { applyAllEdits, applyEdit, findCircuit, posKey, scopeKey } from "./circuitedits.js";
 
 // Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction; cad3 = every object
-// categorised by type so each layer toggle is independent).
-const DATA_VER = "cad6";
+// categorised by type so each layer toggle is independent; cad7 = adjacent-label circuits + core riser zones).
+const DATA_VER = "cad7";
 const DATA_SCHEMA = 3;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;
@@ -101,6 +101,7 @@ export function renderElecMap(section) {
   let selectedUnlinked = null;
   let selectedFx = null;     // the linked fixture that was clicked (for 수동 지정)
   let selectedRise = null;   // a 입상/입하 marker
+  let selectedZone = null;   // a 코어·계단실·EV·EPS·PS 입상/입하 zone
   let showSpare = false;
   let loadingSeq = 0;
 
@@ -113,11 +114,11 @@ export function renderElecMap(section) {
   // Search + feedback + connected breaker card
   const input = h("input", {
     class: "map-search", type: "search", enterkeyhint: "search", autocomplete: "off",
-    placeholder: "회로번호 · 판넬명 · 부하명 검색 (예: LA1, LEA1, RF-5, LN-1-A, 화장실)",
-    "aria-label": "회로 또는 분전반 검색", maxlength: "30",
+    placeholder: "회로번호 · 판넬명 · 코어/계단실/EPS 검색 (예: LA1, LEA1, LN-1-A, 계단실, EPS)",
+    "aria-label": "회로, 분전반 또는 코어 구역 검색", maxlength: "30",
   });
   const result = h("p", { class: "map-result", role: "status", "aria-live": "polite" },
-    "도면의 등기구·전열 기구, 배선 또는 분전반을 누르면 연결된 층·판넬·차단기를 보여줘요");
+    "도면의 등기구·전열 기구, 코어·입상 구역 또는 분전반을 누르면 연결된 회로·차단기를 보여줘요");
   const chips = h("div", { class: "map-chips ef-chips", hidden: true });
   const infoCard = h("div", { class: "map-breakers ef-info", hidden: true });
 
@@ -142,7 +143,7 @@ export function renderElecMap(section) {
   };
   // One toggle per OBJECT TYPE (not per DWG layer): switching one off never hides another.
   const LAYER_BTNS = [
-    ["arch", "건축"], ["wires", "배선"], ["tk", "가닥수"], ["fixtures", "기구"], ["sw", "스위치·박스"],
+    ["arch", "건축"], ["zones", "코어·입상"], ["wires", "배선"], ["tk", "가닥수"], ["fixtures", "기구"], ["sw", "스위치·박스"],
     ["pn", "분전반"], ["tr", "트레이"], ["mk", "기타기호"], ["labels", "회로명"], ["text", "문자"],
     ["legend", "호출표"],
   ];
@@ -180,6 +181,7 @@ export function renderElecMap(section) {
 
   const cad = new CadFloorCanvas(stage, tooltip, {
     onSelectCircuit: (c, fx) => selectCircuit(c, { scrollMap: false, autoZoom: false, fx }),
+    onSelectZone: (z) => selectZone(z, { scrollMap: false, autoZoom: false }),
     onSelectRise: (m) => selectRise(m),
     onSelectPanel: (pid) => selectPanel(pid, { scrollMap: false }),
     onSelectUnlinked: (u) => selectUnlinked(u),
@@ -218,17 +220,19 @@ export function renderElecMap(section) {
 
   function paintLegend() {
     const howto = matchMedia("(pointer: coarse)").matches
-      ? "두 손가락 확대·축소 · 확대하면 가닥수·회로명·문자 표시 · 기구/배선 탭"
-      : "휠 확대 · 드래그 이동 · 확대하면 가닥수·회로명·문자 표시 · 기구/배선 클릭";
+      ? "두 손가락 확대·축소 · 기구·회로명·코어 구역 탭 (같은 회로 기구만 반짝임)"
+      : "휠 확대 · 드래그 이동 · 기구·회로명·코어 구역 클릭 (같은 회로 기구만 반짝임)";
     const items = curMode === "light"
       ? [
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-normal", "aria-hidden": "true" }), "일반전등"),
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-emerg", "aria-hidden": "true" }), "비상전등"),
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-zone", "aria-hidden": "true" }), "코어·입상"),
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-unlinked", "aria-hidden": "true" }), "미연결"),
         ]
       : [
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-power", "aria-hidden": "true" }), "전열·콘센트"),
+          h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-zone", "aria-hidden": "true" }), "코어·입상"),
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-panel", "aria-hidden": "true" }), "분전반"),
           h("span", { class: "map-legend-item" }, h("i", { class: "ef-dot is-unlinked", "aria-hidden": "true" }), "미연결"),
         ];
@@ -279,6 +283,31 @@ export function renderElecMap(section) {
   }
 
   function paintInfoCard() {
+    if (selectedZone) {
+      const z = selectedZone;
+      const fl = z.targetFloor && z.targetFloor !== curFloor ? indexData?.floors.find((f) => f.code === z.targetFloor) : null;
+      const coreLabel = z.core && z.core !== "외곽" ? `${z.core} 코어` : z.kind;
+      infoCard.hidden = false;
+      infoCard.replaceChildren(
+        h("p", { class: "brk-title" },
+          z.name,
+          h("span", {}, ` · 입상·입하 전용 구역 (${z.kind})`),
+          h("span", { class: "brk-year" }, curData?.name || "")),
+        h("ul", { class: "brk-list" },
+          h("li", {},
+            h("div", { class: "brk ef-brk-card is-unlinked" },
+              h("span", { class: "brk-core is-zone" }, coreLabel),
+              h("span", { class: "brk-main" },
+                z.risers?.length
+                  ? z.risers.map((n) => h("b", {}, `${n} `))
+                  : h("b", {}, "코어 입상·입하 별도 배선 구역")),
+              h("span", { class: "brk-sub" },
+                `계단실·엘리베이터·EV홀·EPS·PS는 일반 층 분기회로와 분리된 입상·입하 구역입니다 · 전등 ${z.lightN || 0}개 / 전열 ${z.powerN || 0}개`)))),
+        fl ? h("div", { class: "ef-assign" },
+          h("button", { class: "ef-pill-btn", type: "button", onClick: () => loadFloor(fl.code, curMode) }, `${fl.name} (공급층) 도면 열기`)) : null);
+      return;
+    }
+
     if (selectedRise) {
       const m = selectedRise;
       const fl = m[3] ? indexData?.floors.find((f) => f.code === m[3]) : null;
@@ -366,12 +395,20 @@ export function renderElecMap(section) {
     const modeTxt = curMode === "light" ? "전등" : "전열";
     const linked = Number(md.linkedFixtures ?? md.fixtures ?? 0);
     const total = Number(md.fixtures ?? 0);
+    const zn = Number(md.zoneFixtures ?? 0);
     const unl = Number(md.unlinkedFixtures ?? 0);
-    const unlTxt = unl ? ` (미연결 ${unl.toLocaleString("ko-KR")}개 별도 표시)` : "";
-    result.textContent = `${curData.name} ${modeTxt} · 회로 ${md.circuits.length}개 · 연결 기구 ${linked.toLocaleString("ko-KR")}/${total.toLocaleString("ko-KR")}개${unlTxt}`;
+    const parts = [
+      `${curData.name} ${modeTxt}`,
+      `회로 ${md.circuits.length}개`,
+      `연결 ${linked.toLocaleString("ko-KR")}/${total.toLocaleString("ko-KR")}개`,
+    ];
+    if (zn) parts.push(`코어·입상 ${zn.toLocaleString("ko-KR")}개`);
+    if (unl) parts.push(`미연결 ${unl.toLocaleString("ko-KR")}개`);
+    result.textContent = parts.join(" · ");
   }
 
   function clearSelection() {
+    selectedZone = null;
     selectedRise = null;
     selectedFx = null;
     selectedCkt = null;
@@ -383,7 +420,25 @@ export function renderElecMap(section) {
     statusSummary();
   }
 
+  function selectZone(z, { scrollMap = false, autoZoom = false } = {}) {
+    selectedZone = z;
+    selectedRise = null;
+    selectedFx = null;
+    selectedCkt = null;
+    panelFocus = false;
+    selectedUnlinked = null;
+    const risers = z.risers?.length ? ` · ${z.risers.join(", ")}` : "";
+    result.textContent = `${curData.name} · ${z.name} (입상·입하 전용 구역)${risers}`;
+    cad.setSelection({ zoneId: z.id });
+    paintInfoCard();
+    if (scrollMap) {
+      stage.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      cad.focusZone(z, { autoZoom });
+    }
+  }
+
   function selectUnlinked(u) {
+    selectedZone = null;
     selectedRise = null;
     selectedFx = null;
     selectedCkt = null;
@@ -395,6 +450,7 @@ export function renderElecMap(section) {
   }
 
   function selectRise(m) {
+    selectedZone = null;
     selectedCkt = null;
     selectedUnlinked = null;
     selectedFx = null;
@@ -406,6 +462,7 @@ export function renderElecMap(section) {
   }
 
   function selectCircuit(c, { scrollMap = true, autoZoom = true, fx = null } = {}) {
+    selectedZone = null;
     selectedRise = null;
     selectedFx = fx;
     selectedCkt = c;
@@ -425,6 +482,7 @@ export function renderElecMap(section) {
   }
 
   function selectPanel(panelId, { scrollMap = true } = {}) {
+    selectedZone = null;
     selectedRise = null;
     selectedFx = null;
     selectedCkt = null;
@@ -528,6 +586,7 @@ export function renderElecMap(section) {
     if (curMode === nextMode && !focusCktId) return;
     curMode = nextMode;
     saveView(curFloor, curMode);
+    selectedZone = null;
     selectedCkt = null;
     selectedUnlinked = null;
     selectedFx = null;
@@ -553,6 +612,7 @@ export function renderElecMap(section) {
     curFloor = code;
     curMode = mode;
     saveView(curFloor, curMode);
+    selectedZone = null;
     selectedCkt = null;
     selectedUnlinked = null;
     selectedFx = null;
@@ -616,6 +676,13 @@ export function renderElecMap(section) {
     const uq = norm(q);
     const lq = q.toLowerCase();
     const hits = [];
+    // Include current floor's core/stair/EV/EPS/PS zones in search
+    for (const z of curData?.zones || []) {
+      const hay = `${z.name} ${z.kind} ${z.core}코어 ${(z.risers || []).join(" ")}`.toLowerCase();
+      if (hay.includes(lq) || norm(z.name).includes(uq)) {
+        hits.push({ score: 85, isZone: true, zone: z, fl: curFloor, md: curMode, ckt: z.name, pname: z.kind });
+      }
+    }
     for (const row of indexData.search) {
       const [fl, md, ckt, pname, pfloor, side, slot, load] = row;
       const cNorm = norm(ckt);
@@ -638,18 +705,25 @@ export function renderElecMap(section) {
     if (!top.length) {
       chips.hidden = true;
       chips.replaceChildren();
-      result.textContent = `“${q}”와 맞는 회로·판넬이 없어요`;
+      result.textContent = `“${q}”와 맞는 회로·판넬·구역이 없어요`;
       return;
     }
     result.textContent = `“${q}” 검색 결과 ${hits.length}건${hits.length > 12 ? " (상위 12건 표시)" : ""}`;
     chips.hidden = false;
     chips.replaceChildren(...top.map((t) => {
+      if (t.isZone) {
+        return h("button", { class: "chip", type: "button", onClick: () => selectZone(t.zone, { scrollMap: true, autoZoom: true }) },
+          `${t.zone.name} (코어·입상)`);
+      }
       const flName = indexData.floors.find((f) => f.code === t.fl)?.name ?? t.fl;
       const mLabel = t.md === "light" ? "전등" : "전열";
       const label = `${t.ckt}${t.pname ? ` · ${t.pname}` : ""} (${flName} ${mLabel})`;
       return h("button", { class: "chip", type: "button", onClick: () => jumpTo(t) }, label);
     }));
-    if (go) jumpTo(top[0]);
+    if (go) {
+      if (top[0].isZone) selectZone(top[0].zone, { scrollMap: true, autoZoom: true });
+      else jumpTo(top[0]);
+    }
   }
 
   function jumpTo(t) {

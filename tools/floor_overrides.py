@@ -18,7 +18,9 @@ FLOOR_OVERRIDES = {
             "extra_ckt_labels": {"L15", "L16", "L31", "L32", "L41", "L42", "L43", "L51", "L52", "L53", "L54", "L55"},
             "ignore_labels": set(),
             "box_assign": [
-                # Visually verified B2 NE (PS13 south-mid bay: L51, LED4, LED10; east PS12 south: L52)
+                # Visually verified B2 restrooms (화장실-1 CL105, 화장실-2 LC3) & NE PS12/PS13 bays (L51, L52)
+                ([2635, 1080, 2790, 1380], "CL105", "normal"),
+                ([7045, 1080, 7220, 1380], "LC3", "normal"),
                 ([8650, 860, 9100, 1060], "L51", "normal"),
                 ([9100, 860, 9760, 1060], "L52", "normal"),
             ],
@@ -62,15 +64,26 @@ FLOOR_OVERRIDES = {
         "light": {
             "extra_ckt_labels": {"L21", "L22", "L23", "L24", "L25", "L26", "L27", "L28", "CL11", "CL12", "CL21", "CL3-1", "LE11", "LE12"},
             "ignore_labels": set(),
-            # Visually verified B1 SW seawater/ice machine room (LE23, LE24, LE25) & north-mid bays (LEB4, PS6:LE12)
+            # Visually verified B1 restrooms (화장실-2 LB3, 화장실-3 LC3), SW machine room (LE23~25), & north bays (LEB4, LE12)
             "box_assign": [
+                ([3840, 1130, 3995, 1405], "LB3", "normal"),
+                ([6410, 1130, 6600, 1405], "LC3", "normal"),
                 ([940, 2400, 1480, 2870], "LE25", "emerg"),
                 ([1480, 1850, 2170, 2890], "LE24", "emerg"),
                 ([2170, 1750, 2410, 2900], "LE23", "emerg"),
                 ([3940, 230, 4520, 930], "LEB4", None),
                 ([4530, 230, 5070, 930], "LE12", "emerg"),
             ],
-            "box_unlink": [],
+            "box_unlink": [
+                # Remove north corridor (LB4/LB5/LC5/LC6) leaks into 창고-4,5, 매점1~3, and north stalls
+                ([4750, 1130, 5770, 1420], "LB4"),
+                ([4750, 1130, 5770, 1420], "LB5"),
+                ([3550, 1125, 3660, 1200], "LB5"),
+                ([6050, 870, 6320, 945], "LC5"),
+                ([6050, 870, 6320, 945], "LC6"),
+                ([6160, 1125, 6280, 1200], "LC6"),
+                ([7960, 1125, 8070, 1200], "LC6"),
+            ],
             "drop_legend_boxes": [],
         },
         "power": {
@@ -117,15 +130,21 @@ FLOOR_OVERRIDES = {
                 ([8180, 1230, 9180, 1290], "LE9", "normal"),
                 ([8180, 1360, 9180, 1415], "LE10", "normal"),
                 ([8180, 1580, 9180, 1630], "LE13", "normal"),
-                # Core-adjacent restrooms (visually verified circuit labels at restroom entrances)
+                # Core-adjacent restrooms (visually verified exact restroom walls; 매점1/매점2 & auction hall excluded!)
                 ([4460, 625, 4570, 860], "LB8", "normal"),
-                ([6520, 630, 6775, 855], "LC6", "normal"),
-                ([7870, 625, 8135, 855], "LD17", "normal"),
+                ([6520, 630, 6755, 855], "LC6", "normal"),
+                ([7870, 625, 8005, 855], "LD17", "normal"),
                 ([2585, 1435, 2765, 1595], "LH6", "normal"),
-                ([6510, 1430, 6755, 1600], "LF9", "normal"),
-                ([7860, 1435, 8135, 1600], "LE18", "normal"),
+                ([6510, 1430, 6755, 1525], "LF9", "normal"),
+                ([6655, 1525, 6755, 1600], "LF9", "normal"),
+                ([7855, 1435, 8095, 1520], "LE18", "normal"),
+                ([7975, 1520, 8095, 1600], "LE18", "normal"),
             ],
-            "box_unlink": [],
+            "box_unlink": [
+                # Remove LH1 leak into 수탁사무실-3,4 & LC4 leak into room east of 화장실-3
+                ([3480, 1690, 3700, 1760], "LH1"),
+                ([6760, 630, 6865, 855], "LC4"),
+            ],
             "drop_legend_boxes": [],
         },
         "power": {
@@ -173,11 +192,14 @@ FLOOR_OVERRIDES = {
     },
     "3F": {
         "light": {
-            "extra_ckt_labels": set(),
+            "extra_ckt_labels": {"L8-1"},
             "ignore_labels": set(),
-            # Visually verified 3F SW hall column labeled LEA3a (normal fl32-2 block on LEA3)
+            # Visually verified 3F restrooms (화장실-1 LA2, 화장실-2 LG2), SW LEA3 column, & SE L-3-8 (L8-1 split from NW L5-1)
             "box_assign": [
+                ([1560, 920, 2090, 1020], "LA2", "normal"),
+                ([4480, 1260, 4660, 1440], "LG2", "normal"),
                 ([1740, 1030, 1840, 1370], "LEA3", "normal"),
+                ([8980, 2020, 9340, 2140], "L8-1", "normal"),
             ],
             "box_unlink": [],
             "drop_legend_boxes": [],

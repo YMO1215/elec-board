@@ -653,20 +653,28 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                     if d > r_direct:
                         continue
                     if mode == "light" and wall_grid:
-                        wc = wall_crossings(x, y, ct[1], ct[2], wall_grid, stop_at=2)
-                        # Never reach across a solid double-line architectural wall
-                        if wc >= 2:
-                            continue
-                        # Never reach across even a single partition/glass wall beyond 1.35m
-                        if wc >= 1 and d * mm > 1350.0:
-                            continue
                         lc = ct_comps.get(ct[0], ())
-                        # Doorway leak guard: corridor label on a wire cannot grab an unwired office light >1.25m away
-                        if lc and not fx_comps and (d * mm > 1250.0 or wc >= 1):
-                            continue
-                        # Separate-room wire guard: label on corridor wire cannot grab a fixture on a different room wire across a wall
-                        if lc and fx_comps and set(lc).isdisjoint(fx_comps) and wc >= 1:
-                            continue
+                        same_wire = bool(lc and fx_comps and not set(lc).isdisjoint(fx_comps))
+                        wc = wall_crossings(x, y, ct[1], ct[2], wall_grid, stop_at=2)
+                        # On compartmentalized multi-room floors (2F/4F/5F/6F), enforce strict wall + doorway guards.
+                        # On open parking/auction floors (B2/B1/1F/3F), allow same-wire matches across ceiling beams
+                        # while still blocking non-wired cross-wall leaks (corridor <-> restroom/warehouse/shop).
+                        if floor_code in ("2F", "4F", "5F", "6F"):
+                            if wc >= 2:
+                                continue
+                            if wc >= 1 and d * mm > 1350.0:
+                                continue
+                            if lc and not fx_comps and (d * mm > 1250.0 or wc >= 1):
+                                continue
+                            if lc and fx_comps and not same_wire and wc >= 1:
+                                continue
+                        else:
+                            if not same_wire and wc >= 2:
+                                continue
+                            if lc and not fx_comps and d * mm > 1500.0 and wc >= 1:
+                                continue
+                            if lc and fx_comps and not same_wire and wc >= 1:
+                                continue
                     if ct[5] == fk:
                         bias = 0.92 if (dx >= -15 and dy >= -20) else 1.0
                         if d * bias < best_score:
@@ -737,7 +745,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
     # Strictly wall-aware: never interpolate across architectural walls!
     row_tol = 420.0 / mm
     max_gap_w = 48000.0 / mm
-    max_row_wc = 0 if (mode == "light" and floor_code in ("2F", "4F", "5F", "6F")) else 1
+    max_row_wc = 0 if (mode == "light" and floor_code in ("2F", "4F", "5F", "6F")) else (None if floor_code == "1F" else 1)
     by_kind_assigned = defaultdict(list)
     for fi, (bid, _, _) in assigned.items():
         it = floor_fixtures[fi]
@@ -758,7 +766,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             nl = min(left, key=lambda p: x - p[0])
             nr = min(right, key=lambda p: p[0] - x)
             if nl[2] == nr[2] and (nr[0] - nl[0]) <= max_gap_w:
-                if not wall_grid or (
+                if not wall_grid or max_row_wc is None or (
                     wall_crossings(nl[0], nl[1], x, y, wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
                     and wall_crossings(x, y, nr[0], nr[1], wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
                 ):
@@ -771,7 +779,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             nu = min(up, key=lambda p: y - p[1])
             nd = min(dn, key=lambda p: p[1] - y)
             if nu[2] == nd[2] and (nd[1] - nu[1]) <= max_gap_w:
-                if not wall_grid or (
+                if not wall_grid or max_row_wc is None or (
                     wall_crossings(nu[0], nu[1], x, y, wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
                     and wall_crossings(x, y, nd[0], nd[1], wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
                 ):
@@ -1030,16 +1038,14 @@ def process_floor(code):
     path = os.path.join(FLOORS_DIR, f"{code}.json")
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
-    # Apply architectural wall separation on compartmentalized multi-room floors (2F, 4F, 5F, 6F).
-    # Open parking/auction floors (B2, B1, 1F, 3F) have ceiling beam / stall lines in arch that are not room walls.
+    # Load architectural wall segments for ALL floors so corridor <-> restroom/room/shop leaks are blocked everywhere.
     wall_grid = None
-    if code in ("2F", "4F", "5F", "6F"):
-        arch_path = os.path.join(FLOORS_DIR, f"{code}-arch.json")
-        if os.path.exists(arch_path):
-            with open(arch_path, encoding="utf-8") as af:
-                arch_segs = json.load(af).get("s", [])
-            mm = data.get("mm") or 33.0
-            wall_grid = build_wall_grid(arch_segs, 350.0 / mm)
+    arch_path = os.path.join(FLOORS_DIR, f"{code}-arch.json")
+    if os.path.exists(arch_path):
+        with open(arch_path, encoding="utf-8") as af:
+            arch_segs = json.load(af).get("s", [])
+        mm = data.get("mm") or 33.0
+        wall_grid = build_wall_grid(arch_segs, 350.0 / mm)
     by_norm, exact_panel_ckts = build_panel_lookup(data.get("panels", []))
     zones = build_zones(data, code)
     stats = {}

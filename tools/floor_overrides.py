@@ -29,4 +29,20 @@ FLOOR_OVERRIDES = {
             "drop_legend_boxes": [],
         },
     },
+    "B1": {
+        "light": {
+            "extra_ckt_labels": {"L21", "L22", "L23", "L24", "L25", "L26", "L27", "L28", "CL11", "CL12", "CL21", "CL3-1"},
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+        "power": {
+            "extra_ckt_labels": {"CR31", "CR32", "CR33"},
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+    },
 }

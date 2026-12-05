@@ -179,6 +179,9 @@ FLOOR_OVERRIDES = {
                 ([3170, 1840, 3380, 2200], "LG2", "normal"),
                 ([3410, 1840, 3655, 2180], "L4-1", "normal"),
                 ([840, 1610, 1190, 1745], "LH4", "normal"),
+                # 2026-12-05: the two west stall lights sit above that box. Only they are added — the corridor row along the
+                # restroom's north wall (LH2a / LEH1b / LH2b at y=1600, x >= 1026) must stay out.
+                ([875, 1590, 940, 1612], "LH4", "normal"),
                 ([1980, 220, 2270, 565], "L1-1", "normal"),
                 ([1640, 200, 1955, 565], "L1-2", "normal"),
                 ([1350, 1840, 1655, 2180], "LH3", "normal"),
@@ -208,7 +211,7 @@ FLOOR_OVERRIDES = {
             "ignore_labels": set(),
             # Visually verified 3F restrooms (화장실-1 LA2, 화장실-2 LG2), SW LEA3 column, & SE L-3-8 (L8-1 split from NW L5-1)
             "box_assign": [
-                ([1560, 920, 2090, 1020], "LA2", "normal"),
+                ([1560, 920, 2105, 1020], "LA2", "normal"),  # right 2090 -> 2105 (2026-12-05)
                 ([4480, 1260, 4660, 1440], "LG2", "normal"),
                 ([1740, 1030, 1840, 1370], "LEA3", "normal"),
                 ([8980, 2020, 9340, 2140], "L8-1", "normal"),
@@ -232,7 +235,7 @@ FLOOR_OVERRIDES = {
             "box_assign": [
                 ([1930, 460, 2205, 705], "LA3", "normal"),
                 ([1575, 450, 1755, 675], "L3-1", "normal"),
-                ([1515, 1515, 1845, 1695], "LH2", "normal"),
+                ([1560, 1505, 1845, 1695], "LH2", "normal"),  # 2026-12-05: west 1515 -> 1560 = restroom wall; the light at x=1527 is the corridor's
                 ([3625, 1460, 3885, 1655], "LG2", "normal"),
                 ([535, 480, 820, 685], "LA4", "normal"),
                 ([535, 1500, 765, 1700], "LH3", "normal"),
@@ -263,13 +266,17 @@ FLOOR_OVERRIDES = {
             "box_assign": [
                 ([1930, 460, 2220, 695], "LA3", "normal"),
                 ([1580, 450, 1770, 680], "L6-1", "normal"),
-                ([1520, 1500, 1850, 1675], "LH2", "normal"),
+                ([1575, 1475, 1850, 1675], "LH2", "normal"),  # 2026-12-05: top 1500 -> 1475 (first row of 4 downlights), west 1520 -> 1575 (corridor light out)
                 ([550, 470, 820, 675], "LA4", "normal"),
                 ([550, 1480, 775, 1685], "LH3", "normal"),
                 ([8625, 610, 8805, 985], "LD2", "normal"),
                 ([8640, 1750, 8980, 1985], "LE2", "normal"),
                 ([8640, 1750, 8980, 1985], "LEE2", "emerg"),
-                ([9080, 1700, 9325, 1985], "LE3", "normal"),
+                ([9080, 1675, 9368, 1985], "LE3", "normal"),  # 2026-12-05: grown to the restroom walls (top stall row, east stall column)
+                # 2026-12-05: south TFAE hall + 화장실-5 (both halves). One wiring network whose homerun arrow is tagged L5-1;
+                # the drawing gives the restroom no circuit name of its own (switches a/b/c only). Break marks in the
+                # wires used to leave half of it unlinked.
+                ([4690, 1480, 5030, 2012], "L5-1", "normal"),
             ],
             "box_unlink": [
                 # Remove corridor doorway leaks into tenant offices
@@ -297,12 +304,12 @@ FLOOR_OVERRIDES = {
             "box_assign": [
                 ([2000, 460, 2275, 695], "LA3", "normal"),
                 ([1645, 450, 1835, 675], "L1-1", "normal"),
-                ([1580, 1500, 1915, 1670], "LH2", "normal"),
+                ([1640, 1455, 1915, 1670], "LH2", "normal"),  # 2026-12-05: top 1500 -> 1455 (first row of 4 downlights), west 1580 -> 1640 (corridor light out)
                 ([610, 470, 860, 670], "LA4", "normal"),
                 ([610, 1480, 840, 1675], "LH3", "normal"),
                 ([8605, 610, 8760, 975], "LD4", "normal"),
                 ([8960, 1680, 9260, 1985], "LE2", "normal"),
-                ([9260, 1680, 9490, 1985], "LE3", "normal"),
+                ([9260, 1660, 9490, 1985], "LE3", "normal"),  # top 1680 -> 1660 (2026-12-05)
                 ([5960, 620, 6390, 1020], "LE1-1", "emerg"),
                 ([8950, 620, 9170, 980], "LD2", "normal"),
                 ([8950, 620, 9170, 980], "LED2", "emerg"),
@@ -328,6 +335,8 @@ FLOOR_OVERRIDES = {
             "box_unlink": [
                 # Remove corridor doorway leaks into tenant offices
                 ([1670, 1770, 1845, 1955], "LH1"),
+                # 2026-12-05: the "LH2" homerun callout east of 화장실 pulled a corridor light and an office light onto LH2
+                ([1930, 1560, 2040, 1720], "LH2"),
                 ([610, 680, 840, 840], "LA2"),
                 ([580, 880, 780, 1120], "LA2"),
             ],

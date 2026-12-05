@@ -158,8 +158,12 @@ FLOOR_ZONES = {
 
     "3F": _project_cores("3F", "ABCDEFGH") + [
         ("H-ps1",         "H",    "PS실",     "H코어 PS-1",        [[2910, 1560, 2955, 1745]]),
-        ("G-ps-north",    "G",    "PS실",     "G코어 북측 PS실",   [[4530, 1320, 4610, 1425]]),
-        ("EXT-stair-west","외곽", "계단실",   "서측 계단실·전실",  [[1560, 720, 1940, 1040]]),
+        # 2026-12-05: the PS is only the narrow pipe shaft between the toilet stalls of 화장실-2; the old box
+        # [[4530, 1320, 4610, 1425]] covered the stalls and filed their 6 lights as a PS zone.
+        ("G-ps-north",    "G",    "PS실",     "G코어 북측 PS실",   [[4562, 1328, 4577, 1413]]),
+        # 2026-12-05: was [[1560, 720, 1940, 1040]] — that reached down over 화장실-1 (13 stall/entry lights filed as
+        # stair zone) and right over the LA1a/LA1b hall grid. Now the stair + elevator + their vestibule only.
+        ("EXT-stair-west","외곽", "계단실",   "서측 계단실·전실",  [[1560, 720, 1765, 905]]),
         ("EXT-stair-btop","외곽", "계단실",   "B코어 계단 상부",   [[4855, 570, 5090, 915]]),
         ("EXT-ev-mid",    "외곽", "EV기계실", "중앙 ELEV 기계실",  [[5680, 160, 6020, 420]]),
         ("EXT-ev-ne",     "외곽", "EV기계실", "북동 ELEV 기계실",  [[9060, 170, 9320, 410]]),
@@ -167,7 +171,8 @@ FLOOR_ZONES = {
 
     "4F": _project_cores("4F", "ABCDEFGH") + [
         ("H-ps1",          "H",    "PS실",   "H코어 PS-1",       [[1780, 1790, 1830, 2015]]),
-        ("G-ps-north",     "G",    "PS실",   "G코어 북측 PS실",  [[3710, 1520, 3810, 1625]]),
+        # 2026-12-05: pipe shaft only (was [[3710, 1520, 3810, 1625]], which swallowed all 12 stall lights of 화장실-2).
+        ("G-ps-north",     "G",    "PS실",   "G코어 북측 PS실",  [[3744, 1514, 3761, 1616]]),
         ("EXT-stair-9",    "외곽", "계단실", "계단실9·전실",     [[240, 700, 450, 1120]]),
         ("EXT-stair-b",    "외곽", "계단실", "B코어 좌측 계단실",[[3420, 760, 3595, 935]]),
         ("EXT-stair-south","외곽", "계단실", "남측 계단실",      [[4660, 1680, 4860, 2040]]),
@@ -178,7 +183,9 @@ FLOOR_ZONES = {
         ("EXT-stair-west", "외곽", "계단실",   "계단실9 (서측)",    [[100, 700, 390, 1080]]),
         ("EXT-ev-b",       "외곽", "EV기계실", "B코어 ELEV 기계실", [[3480, 750, 4020, 1120]]),
         ("EXT-ev-f",       "외곽", "EV기계실", "F코어 ELEV 기계실", [[6680, 1640, 7060, 1960]]),
-        ("EXT-stair-south","외곽", "계단실",   "남측 계단실",       [[4660, 1480, 5020, 2190]]),
+        # 2026-12-05: was [[4660, 1480, 5020, 2190]] (210 m2) — it covered the TFAE hall and 화장실-5 above the stair.
+        # Now the elevator + elevator hall + stair strip below the restroom wall.
+        ("EXT-stair-south","외곽", "계단실",   "남측 계단실",       [[4712, 2016, 5065, 2118]]),
     ],
 
     "6F": _project_cores("6F", "ACDEGH") + [

@@ -442,6 +442,56 @@ def wall_crossings(ax, ay, bx, by, wall_grid, cell=200.0, stop_at=2):
     return cnt
 
 
+def find_octagon_lights(md, mm, fixtures):
+    """
+    Downlights that exist in the drawing only as loose linework: a double octagon with an "L" tag at its upper right
+    (restrooms and tenant rooms on 2F/4F/5F/6F — 262 of them at cad13). Where the same symbol carries a block it is a
+    `dnl`, so the bare ones are recovered as `dnl` too. Without this they are background lines: not clickable, never
+    part of a circuit. Returns the centres [(x, y)] of octagons that have no fixture yet (so a second run adds nothing).
+
+    The "L" text alone is NOT enough — on B2/B1 the same letter tags raceway runs — so the 16 short segments of the
+    two octagons (object type `mk`/`fx`) must be there, all within 330mm of where the symbol centre should be
+    (text insertion point - 250mm in x, + 205mm in y).
+    """
+    cell = 20.0
+    grid = defaultdict(list)
+    for cat in ("mk", "fx"):
+        s = (md.get("g") or {}).get(cat, {}).get("s", [])
+        for i in range(0, len(s) - 3, 4):
+            grid[(int((s[i] + s[i + 2]) / 2 // cell), int((s[i + 1] + s[i + 3]) / 2 // cell))].append((s[i], s[i + 1], s[i + 2], s[i + 3]))
+    if not grid:
+        return []
+    fgrid = defaultdict(list)
+    for f in fixtures:
+        fgrid[(int(f[0] // cell), int(f[1] // cell))].append((f[0], f[1]))
+    r = 330.0 / mm
+    near_fx = 200.0 / mm
+    out = []
+    for t in md.get("tx", []):
+        if str(t[3]).strip() != "L":
+            continue
+        cx, cy = t[0] - 250.0 / mm, t[1] + 205.0 / mm
+        segs = []
+        for gx in range(int((cx - r) // cell), int((cx + r) // cell) + 1):
+            for gy in range(int((cy - r) // cell), int((cy + r) // cell) + 1):
+                for sg in grid.get((gx, gy), ()):
+                    if math.hypot(sg[0] - cx, sg[1] - cy) <= r and math.hypot(sg[2] - cx, sg[3] - cy) <= r:
+                        segs.append(sg)
+        if len(segs) < 14:
+            continue
+        px = sum(sg[0] + sg[2] for sg in segs) / (2 * len(segs))
+        py = sum(sg[1] + sg[3] for sg in segs) / (2 * len(segs))
+        taken = False
+        for gx in range(int((px - near_fx) // cell), int((px + near_fx) // cell) + 1):
+            for gy in range(int((py - near_fx) // cell), int((py + near_fx) // cell) + 1):
+                if any(math.hypot(fx - px, fy - py) <= near_fx for fx, fy in fgrid.get((gx, gy), ())):
+                    taken = True
+        if taken or any(math.hypot(ox - px, oy - py) <= near_fx for ox, oy in out):
+            continue
+        out.append((round(px, 1), round(py, 1)))
+    return out
+
+
 def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ckts, wall_grid=None):
     md = floor_data[mode]
     mm = floor_data.get("mm") or 33.0
@@ -479,6 +529,15 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         sy = zf[8] if len(zf) > 8 else 1
         ok = "비상전등" if (len(zf) > 5 and zf[5] == 1) else ("전열" if mode == "power" else "일반전등")
         all_fixtures.append((zf[0], zf[1], zf[2], rot, sx, sy, None, ok))
+
+    # 1b. Recover downlights drawn as loose linework (double octagon + "L" tag) that carry no block (see the function)
+    recovered_oct = 0
+    if mode == "light" and "dnl" in (floor_data.get("blocks") or {}):
+        for ox, oy in find_octagon_lights(md, mm, all_fixtures):
+            all_fixtures.append((ox, oy, "dnl", 0, 1, 1, None, "일반전등"))
+            recovered_oct += 1
+        if recovered_oct:
+            print(f"{floor_code:4s} light | recovered {recovered_oct} bare octagon downlights (L tag) as dnl")
 
     if old_wires_by_kind["normal"]:
         md["bgWn"] = (md.get("bgWn") or []) + old_wires_by_kind["normal"]

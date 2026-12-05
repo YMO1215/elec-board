@@ -123,4 +123,23 @@ FLOOR_OVERRIDES = {
             "drop_legend_boxes": [],
         },
     },
+    "3F": {
+        "light": {
+            "extra_ckt_labels": set(),
+            "ignore_labels": set(),
+            # Visually verified 3F SW hall column labeled LEA3a (normal fl32-2 block on LEA3)
+            "box_assign": [
+                ([1740, 1030, 1840, 1370], "LEA3", "normal"),
+            ],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+        "power": {
+            "extra_ckt_labels": set(),
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+    },
 }

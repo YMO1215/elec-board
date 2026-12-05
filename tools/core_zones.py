@@ -140,7 +140,7 @@ FLOOR_ZONES = {
 
     "1F": _project_cores("1F", "ABCDEFGH") + [
         ("H-ps1",         "H",    "PS실",       "H코어 PS-1",        [[2745, 1435, 2785, 1598]]),
-        ("D-eps-e",       "D",    "EPS실",      "D코어 동측 EPS실",  [[7995, 675, 8065, 760]]),
+        ("D-eps-e",       "D",    "EPS실",      "D코어 동측 EPS실",  [[8010, 675, 8065, 760]]),  # 2026-12-06: west 7995 -> 8010 (two 화장실 entrance lights at x=7991 were inside)
         ("EXT-ev-north",  "외곽", "엘리베이터", "북측 엘리베이터",   [[6230, 240, 6335, 340]]),
         # 2026-12-05 visual check: the old boxes sat over the auction hall, not the stairwells — 25 hall fixtures
         # (eled40w/nled40w rows tagged LED3/LED4/LEE3/LEE4) were filed as stair zones. Boxes now follow the stair walls.

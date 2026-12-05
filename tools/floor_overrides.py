@@ -73,6 +73,9 @@ FLOOR_OVERRIDES = {
                 ([2170, 1750, 2410, 2900], "LE23", "emerg"),
                 ([3940, 230, 4520, 930], "LEB4", None),
                 ([4530, 230, 5070, 930], "LE12", "emerg"),
+                # 2026-12-06: NE 화장실-4 + the two small rooms beside it (callout L1-1). Their 11 lights hung on L1-1 only through
+                # the unanchored-fallback path; pinned so a directly tagged neighbour can no longer shake them loose.
+                ([9530, 1975, 9880, 2090], "L1-1", "normal"),
             ],
             "box_unlink": [
                 # Remove north corridor (LB4/LB5/LC5/LC6) leaks into 창고-4,5, 매점1~3, and north stalls
@@ -269,7 +272,10 @@ FLOOR_OVERRIDES = {
                 ([1575, 1475, 1850, 1675], "LH2", "normal"),  # 2026-12-05: top 1500 -> 1475 (first row of 4 downlights), west 1520 -> 1575 (corridor light out)
                 ([550, 470, 820, 675], "LA4", "normal"),
                 ([550, 1480, 775, 1685], "LH3", "normal"),
-                ([8625, 610, 8805, 985], "LD2", "normal"),
+                # 2026-12-06 (owner report): the corridor column west of 화장실 (x=8660, tags LD1a/LD1b) was inside the LD2 box and
+                # blinked with the restroom. The corridor strip is pinned to LD1 first; the restroom box now starts at its west wall.
+                ([8640, 600, 8680, 1000], "LD1", "normal"),
+                ([8683, 610, 8805, 985], "LD2", "normal"),
                 ([8640, 1750, 8980, 1985], "LE2", "normal"),
                 ([8640, 1750, 8980, 1985], "LEE2", "emerg"),
                 ([9080, 1675, 9368, 1985], "LE3", "normal"),  # 2026-12-05: grown to the restroom walls (top stall row, east stall column)
@@ -307,15 +313,19 @@ FLOOR_OVERRIDES = {
                 ([1640, 1455, 1915, 1670], "LH2", "normal"),  # 2026-12-05: top 1500 -> 1455 (first row of 4 downlights), west 1580 -> 1640 (corridor light out)
                 ([610, 470, 860, 670], "LA4", "normal"),
                 ([610, 1480, 840, 1675], "LH3", "normal"),
-                ([8605, 610, 8760, 975], "LD4", "normal"),
-                ([8960, 1680, 9260, 1985], "LE2", "normal"),
-                ([9260, 1660, 9490, 1985], "LE3", "normal"),  # top 1680 -> 1660 (2026-12-05)
+                # 2026-12-06: same as 5F — corridor column west of 화장실 (x=8621, tags LD1a/LD1b) pinned to LD1, restroom box from its west wall.
+                ([8600, 600, 8640, 1000], "LD1", "normal"),
+                ([8648, 610, 8760, 975], "LD4", "normal"),
+                # 2026-12-06: the TFAE corridor column x=8984 (tags LE1a/LE1b all the way down) is the corridor circuit LE1.
+                ([8970, 1040, 9000, 2000], "LE1", "normal"),
+                ([9015, 1680, 9300, 1985], "LE2", "normal"),  # 2026-12-06: west 8960 -> 9015 (TFAE corridor column x=8984 is LE1), east 9260 -> 9300 = the wall to 화장실
+                ([9300, 1660, 9490, 1985], "LE3", "normal"),  # top 1680 -> 1660 (2026-12-05); west 9260 -> 9300 (2026-12-06: the x=9267 column belongs to the LE2 rooms)
                 ([5960, 620, 6390, 1020], "LE1-1", "emerg"),
                 ([8950, 620, 9170, 980], "LD2", "normal"),
                 ([8950, 620, 9170, 980], "LED2", "emerg"),
                 ([9170, 620, 9680, 980], "LD3", "normal"),
                 ([9170, 620, 9680, 980], "LED3", "emerg"),
-                ([8950, 1040, 9340, 1620], "LD5", "normal"),
+                ([9015, 1040, 9340, 1620], "LD5", "normal"),  # 2026-12-06: west 8950 -> 9015 (TFAE corridor column x=8984 is LE1)
                 ([8950, 1040, 9340, 1620], "LED3", "emerg"),
                 ([9340, 1040, 9700, 1620], "LD6", "normal"),
                 ([9340, 1040, 9700, 1620], "LED5", "emerg"),

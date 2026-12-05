@@ -85,7 +85,7 @@ EMERG_BLOCK_RE = re.compile(r"^(?:e-?led|efl|e-?dnl|e-?fpl|eil|exl|em)", re.I)
 EMERG_CKT_RE = re.compile(r"^(?:LE[A-H]|RE[A-H]|PE[A-H]|EL[-A-Z0-9]|EM[-A-Z0-9])", re.I)
 CORE_E_NORM_RE = re.compile(r"^LE[-]?\d+", re.I)
 # Open floors where a same-kind label within 900mm of a fixture counts as its own tag across beam lines (see Priority 1).
-OWN_TAG_FLOORS = {"1F"}
+OWN_TAG_FLOORS = {"B2", "B1", "1F", "3F"}
 IGNORE_LABEL_RE = re.compile(
     r"^(?:PS\d+|M-\d+|W-\d+|TR\d+|C\d+|A\d+|S\d+|E\d+|F-\d+|B\d+F?|\d+F|H\d+|L\d|R\d|LCP|WP|SW|AV|TV|PDP|CCTV)$",
     re.I,
@@ -655,6 +655,27 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
     assigned = {}  # fi -> (base_id, raw_label, source)
 
     # Priority 0: Visually verified box_assign & box_label_assign overrides
+    # A box is a rectangle around a room, and corridor rows run right along room walls: a corridor light inside the
+    # rectangle used to be forced onto the room's circuit (5F: the LD1a/LD1b corridor column beside 화장실 LD2 blinked
+    # with the restroom). So a fixture whose OWN tag — nearest same-kind circuit label within 1150mm, no wall between —
+    # names another circuit is left to the label rules below instead ("기호 옆 명칭 최우선").
+    r_own_tag = 1150.0 / mm
+    own_cells = int(math.ceil(r_own_tag / CELL)) + 1
+
+    def own_tag_of(x, y, fk):
+        best_d, best_ct = r_own_tag, None
+        gx, gy = int(x // CELL), int(y // CELL)
+        for dx_c in range(-own_cells, own_cells + 1):
+            for dy_c in range(-own_cells, own_cells + 1):
+                for ct in cand_grid.get((gx + dx_c, gy + dy_c), ()):
+                    if ct[5] != fk:
+                        continue
+                    d = math.hypot(ct[1] - x, ct[2] - y)
+                    if d <= best_d:
+                        best_d, best_ct = d, ct
+        return best_ct
+
+    box_yield = 0
     for fi, item in enumerate(floor_fixtures):
         x, y, bl, _, _, _, _, old_kind = item
         fk = fixture_kind(bl, mode, old_kind)
@@ -662,6 +683,14 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             if kf and kf != fk:
                 continue
             if rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
+                tag = own_tag_of(x, y, fk)
+                # ... and only when no wall line lies between the fixture and that tag: a corridor tag sitting just outside a
+                # room wall is often the nearest label of a light INSIDE the room (6F 화장실 LD4: its first downlight is
+                # 1.06m from the corridor's LD1a). Corridor strips behind a wall line are pinned with their own box instead.
+                if (tag is not None and norm(tag[4]) != norm(base_circuit_id(ckt_id, exact_panel_ckts))
+                        and (not wall_grid or wall_crossings(x, y, tag[1], tag[2], wall_grid, stop_at=1) == 0)):
+                    box_yield += 1
+                    break  # its own tag says otherwise: no override, the label rules decide
                 assigned[fi] = (ckt_id, ckt_id, "override")
                 break
         if fi not in assigned and box_label_assigns:

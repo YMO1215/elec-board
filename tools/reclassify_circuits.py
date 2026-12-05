@@ -309,11 +309,10 @@ def base_circuit_id(raw_label, exact_panel_ckts):
     s = raw_label.strip()
     su = s.upper()
     if su in exact_panel_ckts:
-        return s
+        return re.sub(r"^([A-Z]+)0+(\d)", r"\1\2", s)
     m = SUFFIX_RE.match(s)
-    if m:
-        return m.group(1)
-    return s
+    res = m.group(1) if m else s
+    return re.sub(r"^([A-Z]+)0+(\d)", r"\1\2", res)
 
 
 def ckt_text_kind(label, mode, floor_code, by_norm):

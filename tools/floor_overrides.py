@@ -45,4 +45,59 @@ FLOOR_OVERRIDES = {
             "drop_legend_boxes": [],
         },
     },
+    "1F": {
+        "light": {
+            "extra_ckt_labels": {"L51", "L81", "CH-1", "CH-2"},
+            "ignore_labels": set(),
+            # Visually verified 1F auction-hall rows & core restrooms (from 1F_auc_sw, 1F_auc_se, 1F_cores)
+            "box_assign": [
+                # Auction hall left bay (X=5720..6110)
+                ([5720, 1230, 6110, 1290], "LF2", "normal"),
+                ([5720, 1360, 6110, 1460], "LF3", "normal"),
+                ([5720, 1530, 6110, 1580], "LF4", "normal"),
+                ([5720, 1585, 6110, 1630], "LF5", "normal"),
+                ([5720, 1700, 6110, 1755], "LF6", "normal"),
+                ([5720, 1755, 6110, 1810], "LF7", "normal"),
+                ([5720, 1880, 6110, 1930], "LF8", "normal"),
+                # Auction hall center bay (X=6150..6920)
+                ([6150, 1230, 6920, 1290], "LF2", "normal"),
+                ([6150, 1700, 6920, 1755], "LF6", "normal"),
+                ([6150, 1755, 6920, 1810], "LF7", "normal"),
+                ([6150, 1880, 6920, 1930], "LF8", "normal"),
+                # Auction hall mid-right bay (X=7050..7530)
+                ([7050, 1360, 7530, 1415], "LE2", "normal"),
+                ([7050, 1700, 7530, 1755], "LE5", "normal"),
+                ([7050, 1755, 7530, 1810], "LE6", "normal"),
+                # Auction hall E-core bay (X=7580..8100)
+                ([7580, 1230, 8100, 1290], "LE1", "normal"),
+                ([7580, 1590, 8100, 1645], "LE4", "normal"),
+                ([7580, 1700, 8100, 1755], "LE5", "normal"),
+                ([7580, 1755, 8100, 1810], "LE6", "normal"),
+                # Auction hall east bays (X=8180..9180)
+                ([8180, 325, 8600, 380], "LD7", "normal"),
+                ([8180, 800, 9180, 848], "LD11", "normal"),
+                ([8180, 848, 9180, 895], "LD12", "normal"),
+                ([8180, 1030, 9180, 1085], "LD14", "normal"),
+                ([8180, 1230, 9180, 1290], "LE9", "normal"),
+                ([8180, 1360, 9180, 1415], "LE10", "normal"),
+                ([8180, 1580, 9180, 1630], "LE13", "normal"),
+                # Core-adjacent restrooms (visually verified circuit labels at restroom entrances)
+                ([4460, 625, 4570, 860], "LB8", "normal"),
+                ([6520, 630, 6775, 855], "LC6", "normal"),
+                ([7870, 625, 8135, 855], "LD17", "normal"),
+                ([2585, 1435, 2765, 1595], "LH6", "normal"),
+                ([6510, 1430, 6755, 1600], "LF9", "normal"),
+                ([7860, 1435, 8135, 1600], "LE18", "normal"),
+            ],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+        "power": {
+            "extra_ckt_labels": {"OL-1"},
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+    },
 }

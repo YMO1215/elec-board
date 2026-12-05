@@ -142,9 +142,13 @@ FLOOR_ZONES = {
         ("H-ps1",         "H",    "PS실",       "H코어 PS-1",        [[2745, 1435, 2785, 1598]]),
         ("D-eps-e",       "D",    "EPS실",      "D코어 동측 EPS실",  [[7995, 675, 8065, 760]]),
         ("EXT-ev-north",  "외곽", "엘리베이터", "북측 엘리베이터",   [[6230, 240, 6335, 340]]),
-        ("EXT-stair-10",  "외곽", "계단실",     "계단실 10",         [[8560, 235, 9140, 425]]),
-        ("EXT-stair-east","외곽", "계단실",     "동측 계단실",       [[9070, 1240, 9260, 1410]]),
-        ("EXT-stair-sw",  "외곽", "계단실",     "남서측 계단실",     [[1900, 1850, 2080, 2060]]),
+        # 2026-12-05 visual check: the old boxes sat over the auction hall, not the stairwells — 25 hall fixtures
+        # (eled40w/nled40w rows tagged LED3/LED4/LEE3/LEE4) were filed as stair zones. Boxes now follow the stair walls.
+        ("EXT-stair-10",  "외곽", "계단실",     "계단실 10",         [[8506, 233, 8672, 326]]),
+        ("EXT-stair-east","외곽", "계단실",     "동측 계단실",       [[9014, 1205, 9200, 1297]]),
+        # EXT-stair-sw (was [[1900, 1850, 2080, 2060]]) is switched off: that spot is the open SW exterior steps lit by four
+        # n-led100w tagged LH4a/LH4b/LH5a/LH5b (ordinary branch circuits), and the box also swallowed a room light.
+        # ("EXT-stair-sw",  "외곽", "계단실",     "남서측 계단실",     [[1900, 1850, 2080, 2060]]),
     ],
 
     "2F": _project_cores("2F", "ABCDEFGH") + [

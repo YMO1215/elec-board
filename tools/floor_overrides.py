@@ -123,7 +123,19 @@ FLOOR_OVERRIDES = {
                 ([7580, 1700, 8100, 1755], "LE5", "normal"),
                 ([7580, 1755, 8100, 1810], "LE6", "normal"),
                 # Auction hall east bays (X=8180..9180)
-                ([8180, 325, 8600, 380], "LD7", "normal"),
+                # 2026-12-05: this north row is LD6, not LD7 — the row-end tags read LD6 at both ends ((8212,338) and (9173,338)),
+                # exactly like LD8/LD9 further down (each zigzag joins two rows that are on different breakers). The row
+                # runs to x=9160; the old box stopped at 8600 because a mis-sized stair zone used to hide the rest.
+                # The two n-led16w in the stair-10 vestibule (x 8735..8765) are not part of the row.
+                ([8180, 325, 8730, 380], "LD6", "normal"),
+                ([8770, 325, 9180, 380], "LD6", "normal"),
+                # Its zigzag partner row (y=478) is LD7 (tags (8234,458) and (9178,458)); pinned so the shared zigzag wire
+                # does not pull it onto LD6.
+                ([8180, 455, 9180, 500], "LD7", "normal"),
+                # Stair vestibule downlights (n-led16w marked "E"): fed from the emergency circuit tagged beside them.
+                ([8130, 340, 8170, 365], "LED1", None),
+                ([8735, 340, 8765, 365], "LED4", None),
+                ([8130, 1895, 8175, 1925], "LEE6", None),
                 ([8180, 800, 9180, 848], "LD11", "normal"),
                 ([8180, 848, 9180, 895], "LD12", "normal"),
                 ([8180, 1030, 9180, 1085], "LD14", "normal"),

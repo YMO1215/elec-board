@@ -84,6 +84,8 @@ BLOCK_LABELS = {
 EMERG_BLOCK_RE = re.compile(r"^(?:e-?led|efl|e-?dnl|e-?fpl|eil|exl|em)", re.I)
 EMERG_CKT_RE = re.compile(r"^(?:LE[A-H]|RE[A-H]|PE[A-H]|EL[-A-Z0-9]|EM[-A-Z0-9])", re.I)
 CORE_E_NORM_RE = re.compile(r"^LE[-]?\d+", re.I)
+# Open floors where a same-kind label within 900mm of a fixture counts as its own tag across beam lines (see Priority 1).
+OWN_TAG_FLOORS = {"1F"}
 IGNORE_LABEL_RE = re.compile(
     r"^(?:PS\d+|M-\d+|W-\d+|TR\d+|C\d+|A\d+|S\d+|E\d+|F-\d+|B\d+F?|\d+F|H\d+|L\d|R\d|LCP|WP|SW|AV|TV|PDP|CCTV)$",
     re.I,
@@ -669,7 +671,11 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                             if lc and fx_comps and not same_wire and wc >= 1:
                                 continue
                         else:
-                            if not same_wire and wc >= 2:
+                            # A same-kind label practically on the fixture (<= 900mm) is that fixture's own tag, even
+                            # when a ceiling-beam double line runs between them: the 1F auction-hall emergency rows
+                            # carry LED1/LED2… ~630mm beside each eled40w, right across the beam line.
+                            own_tag = floor_code in OWN_TAG_FLOORS and ct[5] == fk and d * mm <= 1250.0
+                            if not same_wire and wc >= 2 and not own_tag:
                                 continue
                             if lc and not fx_comps and d * mm > 1500.0 and wc >= 1:
                                 continue

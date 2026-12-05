@@ -173,7 +173,9 @@ const ZONE_PALETTE = {
   "엘리베이터":   { stroke: "#ec4899", fillDark: "rgba(236, 72, 153, 0.16)", fillLight: "rgba(236, 72, 153, 0.14)", txDark: "#fbcfe8", txLight: "#9d174d" },
   "엘리베이터홀": { stroke: "#a855f7", fillDark: "rgba(168, 85, 247, 0.16)", fillLight: "rgba(168, 85, 247, 0.14)", txDark: "#e9d5ff", txLight: "#6b21a8" },
   "EPS실":        { stroke: "#06b6d4", fillDark: "rgba(6, 182, 212, 0.16)",  fillLight: "rgba(6, 182, 212, 0.14)",  txDark: "#a5f3fc", txLight: "#155e75" },
+  "TPS실":        { stroke: "#0ea5e9", fillDark: "rgba(14, 165, 233, 0.16)", fillLight: "rgba(14, 165, 233, 0.14)", txDark: "#bae6fd", txLight: "#0369a1" },
   "PS실":         { stroke: "#10b981", fillDark: "rgba(16, 185, 129, 0.16)", fillLight: "rgba(16, 185, 129, 0.14)", txDark: "#a7f3d0", txLight: "#065f46" },
+  "전실":         { stroke: "#eab308", fillDark: "rgba(234, 179, 8, 0.14)",  fillLight: "rgba(234, 179, 8, 0.13)",  txDark: "#fef08a", txLight: "#854d0e" },
   "EV기계실":     { stroke: "#f43f5e", fillDark: "rgba(244, 63, 94, 0.16)",  fillLight: "rgba(244, 63, 94, 0.14)",  txDark: "#fecdd3", txLight: "#9f1239" },
   "ELEV.PIT":     { stroke: "#6366f1", fillDark: "rgba(99, 102, 241, 0.18)", fillLight: "rgba(99, 102, 241, 0.15)", txDark: "#c7d2fe", txLight: "#3730a3" },
 };

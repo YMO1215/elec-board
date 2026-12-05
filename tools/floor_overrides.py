@@ -17,7 +17,36 @@ FLOOR_OVERRIDES = {
             # Visually verified B2 cold-storage & utility corridor circuit labels
             "extra_ckt_labels": {"L15", "L16", "L31", "L32", "L41", "L42", "L43", "L51", "L52", "L53", "L54", "L55"},
             "ignore_labels": set(),
-            "box_assign": [],
+            "box_assign": [
+                # Visually verified B2 NE (PS13 south-mid bay: L51, LED4, LED10; east PS12 south: L52)
+                ([8650, 860, 9100, 1060], "L51", "normal"),
+                ([9100, 860, 9760, 1060], "L52", "normal"),
+            ],
+            "box_label_assign": [
+                # Visually verified B2 NE Bay 1 (L-B2-4 + CONTROL NO: PS10: L41=a,b / L42=c,d / L43=e~h / LEC7=Ea,Eb)
+                ([7100, 140, 8040, 1040], {
+                    "Ea": "LEC7", "Eb": "LEC7",
+                    "a": "L41", "b": "L41",
+                    "c": "L42", "d": "L42",
+                    "e": "L43", "f": "L43", "g": "L43", "h": "L43",
+                }),
+                # Visually verified B2 NE Bay 2 (L-B2-5 + LE-B2-D + CONTROL NO: PS11: LED6=2,3 / LED7=4,5 / L54=c~f / L53=a,b)
+                ([8220, 140, 9220, 860], {
+                    "2": "LED6", "3": "LED6",
+                    "4": "LED7", "5": "LED7",
+                    "c": "L54", "d": "L54", "e": "L54", "f": "L54",
+                    "a": "L53", "b": "L53",
+                }),
+                # Visually verified B2 NE Bay 3 (L-B2-5 + LE-B2-D + CONTROL NO: PS12: LED8=1,2 / L55=a,b)
+                ([9220, 340, 9760, 880], {
+                    "1": "LED8", "2": "LED8",
+                    "a": "L55", "b": "L55",
+                }),
+                # Visually verified B2 NE Bay 4 (CONTROL NO: PS13: E2=LED4 / E1=LED10)
+                ([8180, 850, 8720, 1060], {
+                    "E2": "LED4", "E1": "LED10",
+                }),
+            ],
             "box_unlink": [],
             "drop_legend_boxes": [],
         },
@@ -31,9 +60,16 @@ FLOOR_OVERRIDES = {
     },
     "B1": {
         "light": {
-            "extra_ckt_labels": {"L21", "L22", "L23", "L24", "L25", "L26", "L27", "L28", "CL11", "CL12", "CL21", "CL3-1"},
+            "extra_ckt_labels": {"L21", "L22", "L23", "L24", "L25", "L26", "L27", "L28", "CL11", "CL12", "CL21", "CL3-1", "LE11", "LE12"},
             "ignore_labels": set(),
-            "box_assign": [],
+            # Visually verified B1 SW seawater/ice machine room (LE23, LE24, LE25) & north-mid bays (LEB4, PS6:LE12)
+            "box_assign": [
+                ([940, 2400, 1480, 2870], "LE25", "emerg"),
+                ([1480, 1850, 2170, 2890], "LE24", "emerg"),
+                ([2170, 1750, 2410, 2900], "LE23", "emerg"),
+                ([3940, 230, 4520, 930], "LEB4", None),
+                ([4530, 230, 5070, 930], "LE12", "emerg"),
+            ],
             "box_unlink": [],
             "drop_legend_boxes": [],
         },
@@ -116,6 +152,7 @@ FLOOR_OVERRIDES = {
                 "T1-1", "T1-2", "T2-1", "T2-2", "T3-1", "T3-2", "T4-1", "T4-2",
                 "T5-1", "T5-2", "T6-1", "T6-2", "T7-1", "T7-2", "T8-1", "T8-2",
                 "T9-1", "T9-2", "T10-1", "T10-2", "T21-2", "T21-3", "RU-1",
+                "AV", "H1", "H2", "H3",
             },
             "ignore_labels": set(),
             "box_assign": [],
@@ -135,7 +172,62 @@ FLOOR_OVERRIDES = {
             "drop_legend_boxes": [],
         },
         "power": {
+            "extra_ckt_labels": {"R-1", "R-2"},
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+    },
+    "5F": {
+        "light": {
             "extra_ckt_labels": set(),
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+        "power": {
+            "extra_ckt_labels": {"H2", "T1"},
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+    },
+    "6F": {
+        "light": {
+            "extra_ckt_labels": {"LE1-1"},
+            "ignore_labels": set(),
+            # Visually verified 6F east office wing rooms (from 6F_east.png: LE1-1, LD2/LED2, LD3/LED3, LD5/LD6, LE4~LE9, LEE2~LEE3)
+            "box_assign": [
+                ([5960, 620, 6390, 1020], "LE1-1", "emerg"),
+                ([8950, 620, 9170, 980], "LD2", "normal"),
+                ([8950, 620, 9170, 980], "LED2", "emerg"),
+                ([9170, 620, 9680, 980], "LD3", "normal"),
+                ([9170, 620, 9680, 980], "LED3", "emerg"),
+                ([8950, 1040, 9340, 1620], "LD5", "normal"),
+                ([8950, 1040, 9340, 1620], "LED3", "emerg"),
+                ([9340, 1040, 9700, 1620], "LD6", "normal"),
+                ([9340, 1040, 9700, 1620], "LED5", "emerg"),
+                ([7860, 2000, 8120, 2370], "LE4", "normal"),
+                ([7860, 2000, 8120, 2370], "LEE2", "emerg"),
+                ([8120, 2000, 8420, 2370], "LE5", "normal"),
+                ([8120, 2000, 8420, 2370], "LEE2", "emerg"),
+                ([8420, 2000, 8620, 2370], "LE6", "normal"),
+                ([8420, 2000, 8620, 2370], "LEE2", "emerg"),
+                ([8620, 2000, 8850, 2370], "LE7", "normal"),
+                ([8620, 2000, 8850, 2370], "LEE3", "emerg"),
+                ([8850, 2000, 9180, 2370], "LE8", "normal"),
+                ([8850, 2000, 9180, 2370], "LEE3", "emerg"),
+                ([9180, 2000, 9680, 2370], "LE9", "normal"),
+                ([9180, 2000, 9680, 2370], "LEE3", "emerg"),
+            ],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+        "power": {
+            "extra_ckt_labels": {"H2", "H3", "H4", "ER-2"},
             "ignore_labels": set(),
             "box_assign": [],
             "box_unlink": [],

@@ -52,14 +52,24 @@ BLOCK_LABELS = {
     "efl32-2r": ("비상 형광등 32W×2", "emerg"),
     "efl32-2b": ("비상 방습등", "emerg"),
     "fl32-1": ("형광등 32W×1", "normal"),
+    "fl28-1": ("형광등 28W×1", "normal"),
     "fl14-1": ("형광등 14W×1", "normal"),
+    "fpl36-3": ("일반 FPL 36W×3", "normal"),
+    "efpl": ("비상 FPL등", "emerg"),
+    "efpl-1": ("비상 FPL등", "emerg"),
     "dnl": ("다운라이트", "normal"),
     "dl": ("다운라이트", "normal"),
     "ednl": ("비상 다운라이트", "emerg"),
+    "e-dnl": ("비상 다운라이트", "emerg"),
     "cl-2": ("조경/직부등", "normal"),
     "il2-b": ("백열/직부등", "normal"),
+    "il-b": ("직부등", "normal"),
     "eil-b": ("비상 직부등", "emerg"),
+    "eil-1": ("비상 직부등", "emerg"),
     "exl": ("유도등", "emerg"),
+    "light": ("일반 조명등", "normal"),
+    "방습등(f)": ("방습등", "normal"),
+    "볼라드": ("볼라드등", "normal"),
     "r1": ("1구 콘센트", "power"),
     "r2": ("2구 콘센트", "power"),
     "r3": ("방수 콘센트", "power"),
@@ -70,7 +80,7 @@ BLOCK_LABELS = {
     "h1": ("전열기기", "power"),
 }
 
-EMERG_BLOCK_RE = re.compile(r"^(?:e-?led|efl|ednl|eil|exl|em)", re.I)
+EMERG_BLOCK_RE = re.compile(r"^(?:e-?led|efl|e-?dnl|e-?fpl|eil|exl|em)", re.I)
 EMERG_CKT_RE = re.compile(r"^(?:LE[A-H]|RE[A-H]|PE[A-H]|EL[-A-Z0-9]|EM[-A-Z0-9])", re.I)
 CORE_E_NORM_RE = re.compile(r"^LE[-]?\d+", re.I)
 IGNORE_LABEL_RE = re.compile(
@@ -382,6 +392,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
     extra_labels = {s.upper() for s in ov.get("extra_ckt_labels", set())}
     ignore_labels = {s.upper() for s in ov.get("ignore_labels", set())}
     box_assigns = ov.get("box_assign", [])
+    box_label_assigns = ov.get("box_label_assign", [])
     box_unlinks = ov.get("box_unlink", [])
     extra_lg_boxes = ov.get("drop_legend_boxes", [])
 
@@ -420,8 +431,10 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         md["bgWp"] = (md.get("bgWp") or []) + old_wires_by_kind["power"]
 
     # Build tight wire indices per kind
-    wire_touch_w = 300.0 / mm
-    fx_wire_w = 450.0 / mm
+    # A 1200mm fluorescent bar (fl32-2/efl32-2/nled40w) attaches wires at its ends (~600mm from center),
+    # so 700mm catches end-wired fixtures cleanly without jumping across adjacent rows (>=1800mm apart).
+    wire_touch_w = 320.0 / mm
+    fx_wire_w = 700.0 / mm
     wire_idx = {
         "normal": build_wire_index(md.get("bgWn", []), wire_touch_w),
         "emerg": build_wire_index(md.get("bgWe", []), wire_touch_w),
@@ -513,7 +526,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             floor_fixtures.append(item)
 
     # 5. Classify non-zone fixtures
-    r_direct_mm = 2300.0 if mode == "light" else 2700.0
+    r_direct_mm = 2350.0 if mode == "light" else 3400.0
     r_direct = r_direct_mm / mm
     r_ultraclose = 1250.0 / mm
 
@@ -525,7 +538,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
 
     assigned = {}  # fi -> (base_id, raw_label, source)
 
-    # Priority 0: Visually verified box_assign overrides
+    # Priority 0: Visually verified box_assign & box_label_assign overrides
     for fi, item in enumerate(floor_fixtures):
         x, y, bl, _, _, _, _, old_kind = item
         fk = fixture_kind(bl, mode, old_kind)
@@ -535,6 +548,23 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             if rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
                 assigned[fi] = (ckt_id, ckt_id, "override")
                 break
+        if fi not in assigned and box_label_assigns:
+            for rect, label_map in box_label_assigns:
+                if rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
+                    # Find closest short switch label inside this room (<= 2.6m)
+                    best_lbl = None
+                    best_d = 2600.0 / mm
+                    for t in tx_list:
+                        s = t[3].strip()
+                        if s in label_map:
+                            d = math.hypot(t[0] - x, t[1] - y)
+                            if d < best_d:
+                                best_d = d
+                                best_lbl = s
+                    if best_lbl is not None:
+                        cid = label_map[best_lbl]
+                        assigned[fi] = (cid, cid, "override")
+                    break
 
     # Priority 1: Direct adjacent circuit label
     for fi, item in enumerate(floor_fixtures):
@@ -581,15 +611,27 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                 continue
             for r in wire_comps_touching(item[0], item[1], segs, sgrid, fx_wire_w):
                 comp_ckts[r].add(bid)
-        # Also allow a direct non-callout circuit text touching a wire component with no fixtures yet
-        tx_wire_w = 500.0 / mm
+        # Also allow a direct non-callout circuit text touching a wire component (tight 800mm)
+        tx_wire_w = 800.0 / mm
         for ct in direct_cands:
             if ct[5] != fk_key:
                 continue
             for r in wire_comps_touching(ct[1], ct[2], segs, sgrid, tx_wire_w):
                 comp_ckts[r].add(ct[4])
-        # Propagate ONLY on single-circuit wire components with span <= 55m
-        max_span_w = 55000.0 / mm
+        # For wire components with NO circuit yet, check homerun labels within 1.8m (e.g. doorway LE4..LE9/LD2..LD6)
+        homerun_w = 1800.0 / mm
+        homerun_ckts = defaultdict(set)
+        for ct in direct_cands:
+            if ct[5] != fk_key:
+                continue
+            for r in wire_comps_touching(ct[1], ct[2], segs, sgrid, homerun_w):
+                if r not in comp_ckts:
+                    homerun_ckts[r].add(ct[4])
+        for r, cset in homerun_ckts.items():
+            if len(cset) == 1:
+                comp_ckts[r].update(cset)
+        # Propagate ONLY on single-circuit wire components with span <= 65m
+        max_span_w = 65000.0 / mm
         for fi, item in enumerate(floor_fixtures):
             if fi in assigned:
                 continue
@@ -706,6 +748,33 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                     del assigned[fi]
                     break
 
+    # Deduplicate AutoCAD exact-same-spot stacked blocks (<= 3.0 world units ≈ 10cm).
+    # Keeps dual-circuit fixtures when both have DIFFERENT assigned circuits (e.g. fpl36-3 on LA1 + efpl on LEA1),
+    # drops same-circuit duplicate copies, drops unlinked ghosts pasted under a linked fixture,
+    # and collapses repeated unlinked copies stacked on the exact same coordinate.
+    dedup_drop = set()
+    kept_linked_pts = []  # (x, y, bid)
+    for fi in sorted(assigned.keys()):
+        x, y = floor_fixtures[fi][0], floor_fixtures[fi][1]
+        bid = assigned[fi][0]
+        if any(abs(x - kx) <= 3.0 and abs(y - ky) <= 3.0 and kb == bid for kx, ky, kb in kept_linked_pts):
+            dedup_drop.add(fi)
+        else:
+            kept_linked_pts.append((x, y, bid))
+    for fi in dedup_drop:
+        del assigned[fi]
+    kept_unlnk_pts = []
+    for fi, item in enumerate(floor_fixtures):
+        if fi in assigned or fi in dedup_drop:
+            continue
+        x, y = item[0], item[1]
+        if any(abs(x - kx) <= 3.0 and abs(y - ky) <= 3.0 for kx, ky, _ in kept_linked_pts):
+            dedup_drop.add(fi)
+        elif any(abs(x - kx) <= 3.0 and abs(y - ky) <= 3.0 for kx, ky in kept_unlnk_pts):
+            dedup_drop.add(fi)
+        else:
+            kept_unlnk_pts.append((x, y))
+
     # 6. Build final circuits & unlinked lists
     groups = defaultdict(list)
     src_counts = Counter()
@@ -788,7 +857,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
 
     new_unlinked = []
     for fi, item in enumerate(floor_fixtures):
-        if fi in assigned:
+        if fi in assigned or fi in dedup_drop:
             continue
         x, y, bl, rot, sx, sy, _, old_kind = item
         fk = fixture_kind(bl, mode, old_kind)

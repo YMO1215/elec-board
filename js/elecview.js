@@ -8,7 +8,7 @@ import { applyAllEdits, applyEdit, findCircuit, posKey, scopeKey } from "./circu
 
 // Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction; cad3 = every object
 // categorised by type so each layer toggle is independent; cad7 = adjacent-label circuits + core riser zones).
-const DATA_VER = "cad9";
+const DATA_VER = "cad10";
 const DATA_SCHEMA = 3;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;
@@ -114,7 +114,7 @@ export function renderElecMap(section) {
   // Search + feedback + connected breaker card
   const input = h("input", {
     class: "map-search", type: "search", enterkeyhint: "search", autocomplete: "off",
-    placeholder: "회로번호 · 판넬명 · 코어/계단실/EPS 검색 (예: LA1, LEA1, LN-1-A, 계단실, EPS)",
+    placeholder: "회로번호 · 판넬명 · 코어/계단실/EPS/TPS 검색 (예: LA1, LEA1, LN-1-A, 계단실, EPS, TPS)",
     "aria-label": "회로, 분전반 또는 코어 구역 검색", maxlength: "30",
   });
   const result = h("p", { class: "map-result", role: "status", "aria-live": "polite" },
@@ -302,7 +302,7 @@ export function renderElecMap(section) {
                   ? z.risers.map((n) => h("b", {}, `${n} `))
                   : h("b", {}, "코어 입상·입하 별도 배선 구역")),
               h("span", { class: "brk-sub" },
-                `계단실·엘리베이터·EV홀·EPS·PS는 일반 층 분기회로와 분리된 입상·입하 구역입니다 · 전등 ${z.lightN || 0}개 / 전열 ${z.powerN || 0}개`)))),
+                `계단실·엘리베이터·EV홀·EPS·TPS·PS는 일반 층 분기회로와 분리된 입상·입하 구역입니다 · 전등 ${z.lightN || 0}개 / 전열 ${z.powerN || 0}개`)))),
         fl ? h("div", { class: "ef-assign" },
           h("button", { class: "ef-pill-btn", type: "button", onClick: () => loadFloor(fl.code, curMode) }, `${fl.name} (공급층) 도면 열기`)) : null);
       return;

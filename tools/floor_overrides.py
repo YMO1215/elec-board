@@ -140,8 +140,19 @@ FLOOR_OVERRIDES = {
         "light": {
             "extra_ckt_labels": {"LE1-1", "LE1-2"},
             "ignore_labels": set(),
-            # Visually verified 2F LEE2 (PS13: LEE2a, LEE2b) row + top-margin legend dots
+            # Visually verified 2F restrooms (LC6/LD2/LG2/LH4), cafeteria (L1-1/L1-2), AV/halls (LH3/L5-1/L5-2/L4-1/L7-1), & LEE2 row
             "box_assign": [
+                ([5015, 200, 5195, 510], "LC6", "normal"),
+                ([5195, 310, 5290, 480], "L7-1", "normal"),
+                ([8330, 320, 8600, 620], "LD2", "normal"),
+                ([3170, 1840, 3380, 2200], "LG2", "normal"),
+                ([3410, 1840, 3655, 2180], "L4-1", "normal"),
+                ([840, 1610, 1190, 1745], "LH4", "normal"),
+                ([1980, 220, 2270, 565], "L1-1", "normal"),
+                ([1640, 200, 1955, 565], "L1-2", "normal"),
+                ([1350, 1840, 1655, 2180], "LH3", "normal"),
+                ([1665, 1840, 1955, 2170], "L5-1", "normal"),
+                ([1665, 1840, 1955, 2170], "L5-2", "emerg"),
                 ([7420, 1760, 8400, 1960], "LEE2", "normal"),
             ],
             "box_unlink": [],
@@ -179,12 +190,60 @@ FLOOR_OVERRIDES = {
             "drop_legend_boxes": [],
         },
     },
-    "5F": {
+    "4F": {
         "light": {
+            "extra_ckt_labels": set(),
+            "ignore_labels": set(),
+            # Visually verified 4F restrooms (LA3/LH2/LG2), NW lounge (LA4), SW locker (LH3), Core-A pantry (L3-1), East pantry (L2-1/LEE3)
+            "box_assign": [
+                ([1930, 460, 2205, 705], "LA3", "normal"),
+                ([1575, 450, 1755, 675], "L3-1", "normal"),
+                ([1515, 1515, 1845, 1695], "LH2", "normal"),
+                ([3625, 1460, 3885, 1655], "LG2", "normal"),
+                ([535, 480, 820, 685], "LA4", "normal"),
+                ([535, 1500, 765, 1700], "LH3", "normal"),
+                ([9150, 1995, 9385, 2205], "L2-1", "normal"),
+                ([9150, 1995, 9385, 2205], "LEE3", "emerg"),
+            ],
+            "box_unlink": [
+                # Remove corridor doorway leaks into tenant offices
+                ([1595, 1795, 1765, 1985], "LH1"),
+                ([1350, 480, 1520, 660], "LA2"),
+                ([530, 880, 740, 1150], "LA2"),
+            ],
+            "drop_legend_boxes": [],
+        },
+        "power": {
             "extra_ckt_labels": set(),
             "ignore_labels": set(),
             "box_assign": [],
             "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+    },
+    "5F": {
+        "light": {
+            "extra_ckt_labels": {"L6-1"},
+            "ignore_labels": set(),
+            # Visually verified 5F restrooms (LA3/LH2/LD2/LE3), NW lounge (LA4), SW locker (LH3), Core-A shower (L6-1), & LE2/LEE2 room
+            "box_assign": [
+                ([1930, 460, 2220, 695], "LA3", "normal"),
+                ([1580, 450, 1770, 680], "L6-1", "normal"),
+                ([1520, 1500, 1850, 1675], "LH2", "normal"),
+                ([550, 470, 820, 675], "LA4", "normal"),
+                ([550, 1480, 775, 1685], "LH3", "normal"),
+                ([8625, 610, 8805, 985], "LD2", "normal"),
+                ([8640, 1750, 8980, 1985], "LE2", "normal"),
+                ([8640, 1750, 8980, 1985], "LEE2", "emerg"),
+                ([9080, 1700, 9325, 1985], "LE3", "normal"),
+            ],
+            "box_unlink": [
+                # Remove corridor doorway leaks into tenant offices
+                ([1600, 1770, 1775, 1965], "LH1"),
+                ([550, 680, 775, 840], "LA2"),
+                ([520, 880, 740, 1120], "LA2"),
+                ([3350, 1770, 3660, 1965], "LG1"),
+            ],
             "drop_legend_boxes": [],
         },
         "power": {
@@ -197,10 +256,19 @@ FLOOR_OVERRIDES = {
     },
     "6F": {
         "light": {
-            "extra_ckt_labels": {"LE1-1"},
+            "extra_ckt_labels": {"LE1-1", "L1-1"},
             "ignore_labels": set(),
-            # Visually verified 6F east office wing rooms (from 6F_east.png: LE1-1, LD2/LED2, LD3/LED3, LD5/LD6, LE4~LE9, LEE2~LEE3)
+            # Visually verified 6F restrooms (LA3/LH2/LD4/LE3), NW lounge (LA4), SW locker (LH3), Core-A office (L1-1),
+            # & east office wing rooms (LE1-1, LD2/LED2, LD3/LED3, LD5/LD6, LE2, LE4~LE9, LEE2~LEE3)
             "box_assign": [
+                ([2000, 460, 2275, 695], "LA3", "normal"),
+                ([1645, 450, 1835, 675], "L1-1", "normal"),
+                ([1580, 1500, 1915, 1670], "LH2", "normal"),
+                ([610, 470, 860, 670], "LA4", "normal"),
+                ([610, 1480, 840, 1675], "LH3", "normal"),
+                ([8605, 610, 8760, 975], "LD4", "normal"),
+                ([8960, 1680, 9260, 1985], "LE2", "normal"),
+                ([9260, 1680, 9490, 1985], "LE3", "normal"),
                 ([5960, 620, 6390, 1020], "LE1-1", "emerg"),
                 ([8950, 620, 9170, 980], "LD2", "normal"),
                 ([8950, 620, 9170, 980], "LED2", "emerg"),
@@ -223,7 +291,12 @@ FLOOR_OVERRIDES = {
                 ([9180, 2000, 9680, 2370], "LE9", "normal"),
                 ([9180, 2000, 9680, 2370], "LEE3", "emerg"),
             ],
-            "box_unlink": [],
+            "box_unlink": [
+                # Remove corridor doorway leaks into tenant offices
+                ([1670, 1770, 1845, 1955], "LH1"),
+                ([610, 680, 840, 840], "LA2"),
+                ([580, 880, 780, 1120], "LA2"),
+            ],
             "drop_legend_boxes": [],
         },
         "power": {

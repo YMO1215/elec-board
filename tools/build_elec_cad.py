@@ -106,6 +106,7 @@ BLOCK_LABELS = {
     "eil-1": ("비상 백열등", "emerg"),
     "eil-b": ("비상 백열등(벽부)", "emerg"),
     "볼라드": ("볼라드등", "normal"),
+    "tfae": ("매입형 형광등", "normal"),
 }
 
 # Sheet frames only. (Strand-count ticks, arrows, etc. are NO LONGER skipped: they are drawn.)

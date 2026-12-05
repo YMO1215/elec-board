@@ -8,7 +8,7 @@ import { applyAllEdits, applyEdit, findCircuit, posKey, scopeKey } from "./circu
 
 // Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction; cad3 = every object
 // categorised by type so each layer toggle is independent; cad7 = adjacent-label circuits + core riser zones).
-const DATA_VER = "cad10";
+const DATA_VER = "cad11";
 const DATA_SCHEMA = 3;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;

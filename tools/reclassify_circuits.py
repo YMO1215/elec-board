@@ -70,6 +70,7 @@ BLOCK_LABELS = {
     "light": ("일반 조명등", "normal"),
     "방습등(f)": ("방습등", "normal"),
     "볼라드": ("볼라드등", "normal"),
+    "tfae": ("매입형 형광등", "normal"),
     "r1": ("1구 콘센트", "power"),
     "r2": ("2구 콘센트", "power"),
     "r3": ("방수 콘센트", "power"),
@@ -259,7 +260,7 @@ def build_wire_index(flat_wires, touch_w):
     return segs, seg_grid, comp_bounds
 
 
-def wire_comps_touching(x, y, segs, seg_grid, max_w):
+def wire_comps_touching(x, y, segs, seg_grid, max_w, wall_grid=None):
     if not segs:
         return set()
     SC = 80.0
@@ -274,6 +275,14 @@ def wire_comps_touching(x, y, segs, seg_grid, max_w):
                     continue
                 x1, y1, x2, y2 = segs[i]
                 if pt_seg_dist2(x, y, x1, y1, x2, y2) <= m2:
+                    if wall_grid:
+                        # Closest point on segment
+                        vx, vy = x2 - x1, y2 - y1
+                        l2 = vx * vx + vy * vy
+                        t = max(0.0, min(1.0, ((x - x1) * vx + (y - y1) * vy) / l2)) if l2 > 1e-6 else 0.0
+                        qx, qy = x1 + t * vx, y1 + t * vy
+                        if wall_crossings(x, y, qx, qy, wall_grid, stop_at=2) >= 2:
+                            continue
                     hits.add(r)
     return hits
 
@@ -385,7 +394,53 @@ def build_zones(floor_data, floor_code):
     return zones
 
 
-def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ckts):
+def build_wall_grid(arch_segs, min_len_w, cell=200.0):
+    grid = defaultdict(list)
+    if not arch_segs:
+        return grid
+    for i in range(0, len(arch_segs), 4):
+        x1, y1, x2, y2 = arch_segs[i], arch_segs[i + 1], arch_segs[i + 2], arch_segs[i + 3]
+        if math.hypot(x2 - x1, y2 - y1) < min_len_w:
+            continue
+        seg = (x1, y1, x2, y2)
+        gx0, gx1 = int(min(x1, x2) // cell), int(max(x1, x2) // cell)
+        gy0, gy1 = int(min(y1, y2) // cell), int(max(y1, y2) // cell)
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                grid[(gx, gy)].append(seg)
+    return grid
+
+
+def _segs_intersect(ax, ay, bx, by, cx, cy, dx, dy):
+    def ccw(p1x, p1y, p2x, p2y, p3x, p3y):
+        return (p3y - p1y) * (p2x - p1x) > (p2y - p1y) * (p3x - p1x)
+    return (
+        ccw(ax, ay, cx, cy, dx, dy) != ccw(bx, by, cx, cy, dx, dy)
+        and ccw(ax, ay, bx, by, cx, cy) != ccw(ax, ay, bx, by, dx, dy)
+    )
+
+
+def wall_crossings(ax, ay, bx, by, wall_grid, cell=200.0, stop_at=2):
+    if not wall_grid:
+        return 0
+    gx0, gx1 = int(min(ax, bx) // cell), int(max(ax, bx) // cell)
+    gy0, gy1 = int(min(ay, by) // cell), int(max(ay, by) // cell)
+    seen = set()
+    cnt = 0
+    for gx in range(gx0, gx1 + 1):
+        for gy in range(gy0, gy1 + 1):
+            for seg in wall_grid.get((gx, gy), ()):
+                if seg in seen:
+                    continue
+                seen.add(seg)
+                if _segs_intersect(ax, ay, bx, by, seg[0], seg[1], seg[2], seg[3]):
+                    cnt += 1
+                    if cnt >= stop_at:
+                        return cnt
+    return cnt
+
+
+def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ckts, wall_grid=None):
     md = floor_data[mode]
     mm = floor_data.get("mm") or 33.0
     ov = FLOOR_OVERRIDES.get(floor_code, {}).get(mode, {})
@@ -566,12 +621,24 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                         assigned[fi] = (cid, cid, "override")
                     break
 
-    # Priority 1: Direct adjacent circuit label
+    # Priority 1: Direct adjacent circuit label (strictly wall-aware for lighting!)
+    # Precompute wire components touching each candidate label to prevent doorway/wall leaks
+    ct_comps = {}
+    if mode == "light":
+        lbl_wire_w = 900.0 / mm
+        for ct in direct_cands:
+            segs_k, sgrid_k, _ = wire_idx[ct[5]]
+            ct_comps[ct[0]] = wire_comps_touching(ct[1], ct[2], segs_k, sgrid_k, lbl_wire_w)
+
     for fi, item in enumerate(floor_fixtures):
         if fi in assigned:
             continue
         x, y, bl, _, _, _, _, old_kind = item
         fk = fixture_kind(bl, mode, old_kind)
+        fx_comps = None
+        if mode == "light":
+            segs_k, sgrid_k, _ = wire_idx[fk]
+            fx_comps = wire_comps_touching(x, y, segs_k, sgrid_k, fx_wire_w)
         gx, gy = int(x // CELL), int(y // CELL)
         best = None
         best_score = r_direct
@@ -583,12 +650,28 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                     dx = ct[1] - x
                     dy = ct[2] - y
                     d = math.hypot(dx, dy)
+                    if d > r_direct:
+                        continue
+                    if mode == "light" and wall_grid:
+                        wc = wall_crossings(x, y, ct[1], ct[2], wall_grid, stop_at=2)
+                        # Never reach across a solid double-line architectural wall
+                        if wc >= 2:
+                            continue
+                        # Never reach across even a single partition/glass wall beyond 1.35m
+                        if wc >= 1 and d * mm > 1350.0:
+                            continue
+                        lc = ct_comps.get(ct[0], ())
+                        # Doorway leak guard: corridor label on a wire cannot grab an unwired office light >1.25m away
+                        if lc and not fx_comps and (d * mm > 1250.0 or wc >= 1):
+                            continue
+                        # Separate-room wire guard: label on corridor wire cannot grab a fixture on a different room wire across a wall
+                        if lc and fx_comps and set(lc).isdisjoint(fx_comps) and wc >= 1:
+                            continue
                     if ct[5] == fk:
-                        if d <= r_direct:
-                            bias = 0.92 if (dx >= -15 and dy >= -20) else 1.0
-                            if d * bias < best_score:
-                                best_score = d * bias
-                                best = ct
+                        bias = 0.92 if (dx >= -15 and dy >= -20) else 1.0
+                        if d * bias < best_score:
+                            best_score = d * bias
+                            best = ct
                     elif d <= best_any_d and re.match(r"^(?:CL|CR|L\d)", ct[4], re.I):
                         # Ultra-close cross-kind fallback for tenant/cold-storage emergency lights (e.g. CL103/CL113)
                         best_any_d = d
@@ -605,18 +688,19 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         if not segs:
             continue
         comp_ckts = defaultdict(set)
+        wg_l = wall_grid if mode == "light" else None
         for fi, (bid, _, src) in assigned.items():
             item = floor_fixtures[fi]
             if fixture_kind(item[2], mode, item[7]) != fk_key:
                 continue
-            for r in wire_comps_touching(item[0], item[1], segs, sgrid, fx_wire_w):
+            for r in wire_comps_touching(item[0], item[1], segs, sgrid, fx_wire_w, wg_l):
                 comp_ckts[r].add(bid)
         # Also allow a direct non-callout circuit text touching a wire component (tight 800mm)
         tx_wire_w = 800.0 / mm
         for ct in direct_cands:
             if ct[5] != fk_key:
                 continue
-            for r in wire_comps_touching(ct[1], ct[2], segs, sgrid, tx_wire_w):
+            for r in wire_comps_touching(ct[1], ct[2], segs, sgrid, tx_wire_w, wg_l):
                 comp_ckts[r].add(ct[4])
         # For wire components with NO circuit yet, check homerun labels within 1.8m (e.g. doorway LE4..LE9/LD2..LD6)
         homerun_w = 1800.0 / mm
@@ -624,7 +708,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         for ct in direct_cands:
             if ct[5] != fk_key:
                 continue
-            for r in wire_comps_touching(ct[1], ct[2], segs, sgrid, homerun_w):
+            for r in wire_comps_touching(ct[1], ct[2], segs, sgrid, homerun_w, wg_l):
                 if r not in comp_ckts:
                     homerun_ckts[r].add(ct[4])
         for r, cset in homerun_ckts.items():
@@ -637,7 +721,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                 continue
             if fixture_kind(item[2], mode, item[7]) != fk_key:
                 continue
-            hits = wire_comps_touching(item[0], item[1], segs, sgrid, fx_wire_w)
+            hits = wire_comps_touching(item[0], item[1], segs, sgrid, fx_wire_w, wg_l)
             cand_bids = set()
             for r in hits:
                 b = cbounds.get(r)
@@ -650,10 +734,10 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                 assigned[fi] = (bid, bid, "wire")
 
     # Priority 2b: Strict same-row interpolation (straight auction-hall / parking rows)
-    # If an unlinked fixture sits strictly between two fixtures of the SAME circuit & kind on the same
-    # horizontal (±420mm) or vertical (±420mm) line, with NO fixture of a different circuit between them!
+    # Strictly wall-aware: never interpolate across architectural walls!
     row_tol = 420.0 / mm
     max_gap_w = 48000.0 / mm
+    max_row_wc = 0 if (mode == "light" and floor_code in ("2F", "4F", "5F", "6F")) else 1
     by_kind_assigned = defaultdict(list)
     for fi, (bid, _, _) in assigned.items():
         it = floor_fixtures[fi]
@@ -674,8 +758,12 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             nl = min(left, key=lambda p: x - p[0])
             nr = min(right, key=lambda p: p[0] - x)
             if nl[2] == nr[2] and (nr[0] - nl[0]) <= max_gap_w:
-                assigned[fi] = (nl[2], nl[2], "row")
-                continue
+                if not wall_grid or (
+                    wall_crossings(nl[0], nl[1], x, y, wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
+                    and wall_crossings(x, y, nr[0], nr[1], wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
+                ):
+                    assigned[fi] = (nl[2], nl[2], "row")
+                    continue
         # Vertical column check
         up = [p for p in pts if abs(p[0] - x) <= row_tol and 0 < y - p[1] <= max_gap_w]
         dn = [p for p in pts if abs(p[0] - x) <= row_tol and 0 < p[1] - y <= max_gap_w]
@@ -683,24 +771,31 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             nu = min(up, key=lambda p: y - p[1])
             nd = min(dn, key=lambda p: p[1] - y)
             if nu[2] == nd[2] and (nd[1] - nu[1]) <= max_gap_w:
-                assigned[fi] = (nu[2], nu[2], "row")
-                continue
+                if not wall_grid or (
+                    wall_crossings(nu[0], nu[1], x, y, wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
+                    and wall_crossings(x, y, nd[0], nd[1], wall_grid, stop_at=max_row_wc + 1) <= max_row_wc
+                ):
+                    assigned[fi] = (nu[2], nu[2], "row")
+                    continue
 
     # Priority 3: Fallback to existing wire-traced circuit (kind-compatible & non-outlier)
+    # Disabled on compartmentalized multi-room floors (2F/4F/5F/6F light) so stale fallback never leaks across rooms!
+    use_fallback = not (mode == "light" and floor_code in ("2F", "4F", "5F", "6F"))
     max_fb_w = 9500.0 / mm
     fb_by_ckt = defaultdict(list)
-    for fi, item in enumerate(floor_fixtures):
-        if fi in assigned:
-            continue
-        old_ckt = item[6]
-        if not old_ckt:
-            continue
-        fk = fixture_kind(item[2], mode, item[7])
-        old_base = base_circuit_id(old_ckt, exact_panel_ckts)
-        if old_base.upper() in ignore_labels:
-            continue
-        if ckt_text_kind(old_base, mode, floor_code, by_norm) == fk:
-            fb_by_ckt[old_base].append((fi, old_ckt))
+    if use_fallback:
+        for fi, item in enumerate(floor_fixtures):
+            if fi in assigned:
+                continue
+            old_ckt = item[6]
+            if not old_ckt:
+                continue
+            fk = fixture_kind(item[2], mode, item[7])
+            old_base = base_circuit_id(old_ckt, exact_panel_ckts)
+            if old_base.upper() in ignore_labels:
+                continue
+            if ckt_text_kind(old_base, mode, floor_code, by_norm) == fk:
+                fb_by_ckt[old_base].append((fi, old_ckt))
 
     assigned_pts_by_ckt = defaultdict(list)
     for fi, (bid, _, _) in assigned.items():
@@ -714,7 +809,13 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                 added, next_rem = [], []
                 for fi, raw_lbl in rem:
                     fx, fy = floor_fixtures[fi][0], floor_fixtures[fi][1]
-                    if any(math.hypot(fx - cx, fy - cy) <= max_fb_w for cx, cy in cluster):
+                    ok_nb = False
+                    for cx, cy in cluster:
+                        if math.hypot(fx - cx, fy - cy) <= max_fb_w:
+                            if mode != "light" or not wall_grid or wall_crossings(fx, fy, cx, cy, wall_grid, stop_at=2) < 2:
+                                ok_nb = True
+                                break
+                    if ok_nb:
                         assigned[fi] = (bid, raw_lbl, "fallback")
                         added.append((fx, fy))
                     else:
@@ -724,6 +825,9 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                 cluster.extend(added)
                 rem = next_rem
         else:
+            # Never keep wall-spanning unanchored fallback blobs on multi-room floors without a nearby circuit label
+            if mode == "light" and floor_code in ("2F", "4F", "5F", "6F"):
+                continue
             pts = [(floor_fixtures[fi][0], floor_fixtures[fi][1]) for fi, _ in items]
             if len(pts) <= 2:
                 for fi, raw_lbl in items:
@@ -926,11 +1030,21 @@ def process_floor(code):
     path = os.path.join(FLOORS_DIR, f"{code}.json")
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
+    # Apply architectural wall separation on compartmentalized multi-room floors (2F, 4F, 5F, 6F).
+    # Open parking/auction floors (B2, B1, 1F, 3F) have ceiling beam / stall lines in arch that are not room walls.
+    wall_grid = None
+    if code in ("2F", "4F", "5F", "6F"):
+        arch_path = os.path.join(FLOORS_DIR, f"{code}-arch.json")
+        if os.path.exists(arch_path):
+            with open(arch_path, encoding="utf-8") as af:
+                arch_segs = json.load(af).get("s", [])
+            mm = data.get("mm") or 33.0
+            wall_grid = build_wall_grid(arch_segs, 350.0 / mm)
     by_norm, exact_panel_ckts = build_panel_lookup(data.get("panels", []))
     zones = build_zones(data, code)
     stats = {}
     for mode in ("light", "power"):
-        st = reclassify_mode(data, code, mode, zones, by_norm, exact_panel_ckts)
+        st = reclassify_mode(data, code, mode, zones, by_norm, exact_panel_ckts, wall_grid=wall_grid)
         stats[mode] = st
         print(
             f"{code:4s} {mode:5s} | ckts={st['ckts']:3d} | linked={st['linked']:4d} "

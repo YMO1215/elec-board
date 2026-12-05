@@ -4,10 +4,11 @@
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { CadFloorCanvas } from "./cadcanvas.js";
+import { applyAllEdits, applyEdit, findCircuit, posKey, scopeKey } from "./circuitedits.js";
 
 // Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction; cad3 = every object
 // categorised by type so each layer toggle is independent).
-const DATA_VER = "cad5";
+const DATA_VER = "cad6";
 const DATA_SCHEMA = 3;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;
@@ -36,6 +37,49 @@ function saveView(floor, mode) {
   try { localStorage.setItem(VIEW_KEY, JSON.stringify({ floor, mode })); } catch { /* private mode / quota */ }
 }
 
+// 수동 회로 지정: { "2F|light": { "x,y": "LD3" | "" } }. Server first (shared by everyone who signs in),
+// this browser's copy as the fallback (private mode, offline, not signed in).
+const EDITS_KEY = "elecview.edits";
+let editsDoc = {};
+
+function readLocalEdits() {
+  try { return JSON.parse(localStorage.getItem(EDITS_KEY) || "{}") || {}; } catch { return {}; }
+}
+
+async function loadEdits() {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    const res = await fetch("api/circuit-edits", { cache: "no-store", credentials: "same-origin", signal: ctl.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      editsDoc = (await res.json()).edits || {};
+      try { localStorage.setItem(EDITS_KEY, JSON.stringify(editsDoc)); } catch { /* ignore */ }
+      return;
+    }
+  } catch { /* fall through to the local copy */ }
+  editsDoc = readLocalEdits();
+}
+
+/** Stores one edit (ckt: id | "" = unlinked | null = remove). -> "server" | "local" */
+async function saveEdit(scope, pos, ckt) {
+  const bucket = { ...(editsDoc[scope] || {}) };
+  if (ckt === null) delete bucket[pos]; else bucket[pos] = ckt;
+  editsDoc = { ...editsDoc, [scope]: bucket };
+  if (!Object.keys(bucket).length) delete editsDoc[scope];
+  try { localStorage.setItem(EDITS_KEY, JSON.stringify(editsDoc)); } catch { /* ignore */ }
+  try {
+    const res = await fetch("api/circuit-edits", {
+      method: "PUT", credentials: "same-origin", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope, pos, ckt }),
+    });
+    return res.ok ? "server" : "local";
+  } catch {
+    return "local";
+  }
+}
+
 let built = false;
 let indexData = null;
 const floorCache = new Map();
@@ -55,6 +99,8 @@ export function renderElecMap(section) {
   let selectedPanelId = "";
   let panelFocus = false;
   let selectedUnlinked = null;
+  let selectedFx = null;     // the linked fixture that was clicked (for 수동 지정)
+  let selectedRise = null;   // a 입상/입하 marker
   let showSpare = false;
   let loadingSeq = 0;
 
@@ -133,7 +179,8 @@ export function renderElecMap(section) {
     panelTable);
 
   const cad = new CadFloorCanvas(stage, tooltip, {
-    onSelectCircuit: (c) => selectCircuit(c, { scrollMap: false, autoZoom: false }),
+    onSelectCircuit: (c, fx) => selectCircuit(c, { scrollMap: false, autoZoom: false, fx }),
+    onSelectRise: (m) => selectRise(m),
     onSelectPanel: (pid) => selectPanel(pid, { scrollMap: false }),
     onSelectUnlinked: (u) => selectUnlinked(u),
     onClearSelection: () => clearSelection(),
@@ -188,7 +235,69 @@ export function renderElecMap(section) {
     legend.replaceChildren(...items, h("span", { class: "map-howto" }, howto));
   }
 
+  const hasEdit = (item) => editsDoc[scopeKey(curData.code, curMode)]?.[posKey(item[0], item[1])] !== undefined;
+
+  /** "이 기구는 이 회로" editor shown under a selected fixture. */
+  function assignEditor(item, { canUnlink }) {
+    const listId = "ef-ckt-list";
+    const datalist = h("datalist", { id: listId },
+      curData[curMode].circuits.map((c) => h("option", { value: c.id })));
+    const input = h("input", {
+      class: "ef-assign-input", type: "text", list: listId, maxlength: "20", autocomplete: "off",
+      placeholder: "회로번호 (예: LD3)", "aria-label": "연결할 회로번호",
+    });
+    const submit = () => { const v = input.value.trim(); if (v) assignFixture(item, v); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(); } });
+    return h("div", { class: "ef-assign" },
+      h("span", { class: "ef-assign-label" }, "이 기구를"),
+      datalist, input,
+      h("button", { class: "ef-pill-btn", type: "button", onClick: submit }, "이 회로로 연결"),
+      canUnlink ? h("button", { class: "ef-pill-btn", type: "button", onClick: () => assignFixture(item, "") }, "미연결로") : null,
+      hasEdit(item) ? h("button", { class: "ef-pill-btn", type: "button", onClick: () => revertFixture(item) }, "수동 지정 해제") : null);
+  }
+
+  async function assignFixture(item, ckt) {
+    const pos = posKey(item[0], item[1]);
+    const md = curData[curMode];
+    if (!applyEdit(md, pos, ckt)) {
+      result.textContent = ckt ? `회로 “${ckt}”를 이 층에서 찾지 못했어요` : "이 기구를 옮기지 못했어요";
+      return;
+    }
+    const where = await saveEdit(scopeKey(curData.code, curMode), pos, ckt);
+    cad.setFloorMode(curData, curMode, { refit: false });
+    updateModeButtons();
+    const target = ckt ? findCircuit(md, ckt) : null;
+    if (target) selectCircuit(target, { scrollMap: false, autoZoom: false });
+    else clearSelection();
+    result.textContent = `${ckt ? `회로 ${target.id}로 연결` : "미연결로 변경"}했어요 · ${where === "server" ? "저장됨 (모두에게 적용)" : "이 브라우저에만 저장됨 (서버 저장 실패)"}`;
+  }
+
+  async function revertFixture(item) {
+    await saveEdit(scopeKey(curData.code, curMode), posKey(item[0], item[1]), null);
+    floorCache.delete(curFloor);     // reload the generated data, then re-apply the remaining edits
+    await loadFloor(curFloor, curMode);
+  }
+
   function paintInfoCard() {
+    if (selectedRise) {
+      const m = selectedRise;
+      const fl = m[3] ? indexData?.floors.find((f) => f.code === m[3]) : null;
+      infoCard.hidden = false;
+      infoCard.replaceChildren(
+        h("p", { class: "brk-title" }, "입상·입하 기호", h("span", {}, " · 위/아래 층으로 올라가거나 내려가는 배관"), h("span", { class: "brk-year" }, curData?.name || "")),
+        h("ul", { class: "brk-list" },
+          h("li", {},
+            h("div", { class: "brk ef-brk-card is-unlinked" },
+              h("span", { class: "brk-core is-unlinked" }, fl ? fl.name : "입상·입하"),
+              h("span", { class: "brk-main" }, m[2].length ? m[2].map((n) => h("b", {}, `${n} `)) : h("b", {}, "연결 표기 없음")),
+              h("span", { class: "brk-sub" }, m[2].length
+                ? "도면에 적힌 연결 대상입니다. 위·아래 층의 같은 기호와 자동으로 짝지을 수는 없어요."
+                : "이 기호 근처에 연결 대상 표기가 없습니다.")))),
+        fl ? h("div", { class: "ef-assign" },
+          h("button", { class: "ef-pill-btn", type: "button", onClick: () => loadFloor(fl.code, curMode) }, `${fl.name} 도면 열기`)) : null);
+      return;
+    }
+
     if (selectedUnlinked) {
       const u = selectedUnlinked;
       const kindTxt = u[5] === 1 ? "비상전등" : u[5] === 2 ? "전열" : "일반전등";
@@ -203,7 +312,8 @@ export function renderElecMap(section) {
             h("div", { class: "brk ef-brk-card is-unlinked" },
               h("span", { class: "brk-core is-unlinked" }, "미연결"),
               h("span", { class: "brk-main" }, h("b", {}, "원본 DWG 회로 표기 없음")),
-              h("span", { class: "brk-sub" }, "원본 도면에서 이 기구에 연결된 배선이나 회로번호 텍스트가 없어 오연결 방지를 위해 별도 구분 표시합니다.")))));
+              h("span", { class: "brk-sub" }, "원본 도면에서 이 기구에 연결된 배선이나 회로번호 텍스트가 없어 오연결 방지를 위해 별도 구분 표시합니다.")))),
+        assignEditor(u, { canUnlink: false }));
       return;
     }
 
@@ -246,7 +356,8 @@ export function renderElecMap(section) {
               ? [h("b", {}, c.pName), ` · ${breakerPos}`, c.pLoc ? ` (${c.pLoc})` : ""]
               : [h("b", {}, `${curData.name} 도면 표기 회로`), " · 분전반 결선도 미매칭"]),
           h("span", { class: "brk-sub" },
-            [subParts.join(" · "), c.sum ? `연결 기구: ${c.sum}` : (c.n ? `연결 기구 ${c.n}개` : "")].filter(Boolean).join(" / "))))));
+            [subParts.join(" · "), c.sum ? `연결 기구: ${c.sum}` : (c.n ? `연결 기구 ${c.n}개` : "")].filter(Boolean).join(" / "))))),
+      selectedFx ? assignEditor(selectedFx, { canUnlink: true }) : null);
   }
 
   function statusSummary() {
@@ -261,6 +372,8 @@ export function renderElecMap(section) {
   }
 
   function clearSelection() {
+    selectedRise = null;
+    selectedFx = null;
     selectedCkt = null;
     panelFocus = false;
     selectedUnlinked = null;
@@ -271,6 +384,8 @@ export function renderElecMap(section) {
   }
 
   function selectUnlinked(u) {
+    selectedRise = null;
+    selectedFx = null;
     selectedCkt = null;
     panelFocus = false;
     selectedUnlinked = u;
@@ -279,7 +394,20 @@ export function renderElecMap(section) {
     paintInfoCard();
   }
 
-  function selectCircuit(c, { scrollMap = true, autoZoom = true } = {}) {
+  function selectRise(m) {
+    selectedCkt = null;
+    selectedUnlinked = null;
+    selectedFx = null;
+    panelFocus = false;
+    selectedRise = m;
+    result.textContent = `${curData.name} · 입상·입하 기호${m[2].length ? ` · ${m[2].join(", ")}` : ""}`;
+    cad.setSelection({ rise: m });
+    paintInfoCard();
+  }
+
+  function selectCircuit(c, { scrollMap = true, autoZoom = true, fx = null } = {}) {
+    selectedRise = null;
+    selectedFx = fx;
     selectedCkt = c;
     selectedUnlinked = null;
     panelFocus = true;
@@ -297,6 +425,8 @@ export function renderElecMap(section) {
   }
 
   function selectPanel(panelId, { scrollMap = true } = {}) {
+    selectedRise = null;
+    selectedFx = null;
     selectedCkt = null;
     selectedUnlinked = null;
     selectedPanelId = panelId;
@@ -400,6 +530,8 @@ export function renderElecMap(section) {
     saveView(curFloor, curMode);
     selectedCkt = null;
     selectedUnlinked = null;
+    selectedFx = null;
+    selectedRise = null;
     panelFocus = false;
     updateModeButtons();
     paintFloorBar();
@@ -423,6 +555,8 @@ export function renderElecMap(section) {
     saveView(curFloor, curMode);
     selectedCkt = null;
     selectedUnlinked = null;
+    selectedFx = null;
+    selectedRise = null;
     panelFocus = false;
     paintFloorBar();
     result.textContent = "DWG 벡터 도면을 불러오는 중…";
@@ -438,6 +572,10 @@ export function renderElecMap(section) {
           if (res.ok) data = await res.json();
         }
         floorCache.set(code, data);
+      }
+      if (!data.__edited) {
+        applyAllEdits(data, editsDoc);
+        data.__edited = true;
       }
       let archData = archCache.get(code);
       if (!archData && data.arch) {
@@ -542,6 +680,7 @@ export function renderElecMap(section) {
       const res = await fetch(INDEX_URL);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       indexData = await res.json();
+      await loadEdits();
       // A saved floor that no longer exists (data changed) falls back to 1F.
       if (!indexData.floors.some((f) => f.code === curFloor)) curFloor = "1F";
       paintFloorBar();

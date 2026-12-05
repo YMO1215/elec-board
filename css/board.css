@@ -4278,3 +4278,30 @@ dialog.cal.account > .cal-inner .modal-head {
   .ef-pt-tabs .pt-tab { flex: none; padding: 0 8px; }
   .ef-pt-who { font-size: 11px; }
 }
+
+
+/* 전등·전열: 수동 회로 지정 (이 기구는 이 회로) */
+.ef-assign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ef-assign-label {
+  font-size: 12px;
+  color: var(--secondary-label);
+}
+.ef-assign-input {
+  min-width: 0;
+  flex: 1 1 130px;
+  max-width: 200px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--separator, rgba(128, 128, 128, 0.35));
+  border-radius: 8px;
+  background: var(--secondary-system-background, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}

@@ -236,7 +236,9 @@ def entity_polylines(e):
     if t == "LINE":
         return [[(e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)]]
     if t == "LWPOLYLINE" and not e.has_arc:
-        pts = [(p[0], p[1]) for p in e.get_points("xy")]
+        # vertices_in_wcs(): a block inserted with a negative scale stores its mirror as a flipped
+        # extrusion (0,0,-1), so raw get_points() are OCS coordinates with x negated.
+        pts = [(v.x, v.y) for v in e.vertices_in_wcs()]
         if e.closed and len(pts) > 2:
             pts.append(pts[0])
         return [pts] if len(pts) >= 2 else []
@@ -316,6 +318,12 @@ def entity_texts(e):
             code = _align_code(align.name)
         except Exception:
             p1, code = e.dxf.insert, 0
+        try:
+            ocs = e.ocs()
+            if ocs.transform:                       # flipped extrusion: OCS -> WCS
+                p1 = ocs.to_wcs(p1)
+        except Exception:
+            pass
         h = float(e.dxf.get("height", 0) or 0)
         rot = float(e.dxf.get("rotation", 0) or 0)
         out.append((p1.x, p1.y, h, rot, s, code))

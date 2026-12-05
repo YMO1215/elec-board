@@ -119,6 +119,63 @@ CKT_RE = re.compile(
 )
 IGNORE_CKT_RE = re.compile(r"^(?:PS\d+|M-\d+|W-\d+|L\d{2,}|E\d+|C\d+|P\d+|A\d+|S\d+)$", re.I)
 OTHER_FLOOR_REF_RE = re.compile(r"^[A-Z]{1,3}[A-Z0-9\-]*\d+[a-z]?\s*\(\s*(?:B?\d+|PIT|RF)F?\s*\)$", re.I)
+FLOOR_TOKEN_RE = re.compile(r"\(\s*(PIT|RF|B\d+|\d+)\s*F?\s*\)\s*$", re.I)
+
+
+def target_floor_code(text):
+    """'PS19:Ec(B2F)' / '(PS16:Eb)(B2F)' -> 'B2'; '...(3F)' -> '3F'; PIT / RF; else None."""
+    m = FLOOR_TOKEN_RE.search(text)
+    if not m:
+        return None
+    t = m.group(1).upper()
+    if t in ("PIT", "RF") or t.startswith("B"):
+        return t
+    return f"{int(t)}F"
+
+
+def build_rise_markers(arrows, ref_items, ox, oy):
+    """
+    입상/입하 (conduit rising / dropping to another floor) is drawn as a diagonal shaft with an
+    arrowhead at each end, usually with a note such as "PS19:Ec(B2F)" beside it.
+    Arrowheads are paired into one marker per shaft; each marker keeps the notes closest to it.
+    -> [(x, y, [notes], targetFloorCode|None)]  (model coordinates incl. offset)
+    """
+    PAIR_MM, NOTE_MM = 3500.0, 12000.0
+    used = [False] * len(arrows)
+    centres = []
+    for i, (ax, ay) in enumerate(arrows):
+        if used[i]:
+            continue
+        used[i] = True
+        best, bd = -1, PAIR_MM
+        for j in range(i + 1, len(arrows)):
+            if used[j]:
+                continue
+            d = math.hypot(arrows[j][0] - ax, arrows[j][1] - ay)
+            if d < bd:
+                best, bd = j, d
+        if best >= 0:
+            used[best] = True
+            centres.append(((ax + arrows[best][0]) / 2, (ay + arrows[best][1]) / 2))
+        else:
+            centres.append((ax, ay))
+    # Each note goes to the ONE marker closest to it (within 12 m), so no note is orphaned and
+    # no marker collects the notes of its neighbours.
+    notes_of = [[] for _ in centres]
+    for rx, ry, text in ref_items:
+        if not centres:
+            break
+        d, k = min((math.hypot(rx - cx, ry - cy), k) for k, (cx, cy) in enumerate(centres))
+        if d <= NOTE_MM:
+            notes_of[k].append(text)
+    markers = []
+    for (cx, cy), notes in zip(centres, notes_of):
+        notes = sorted(set(notes))
+        floor = next((target_floor_code(n) for n in notes if target_floor_code(n)), None)
+        markers.append((cx, cy, notes, floor))
+    return markers
+
+
 PANEL_TEXT_RE = re.compile(r"^(?:LN|LE|EL|L|CL|EP|LP|TP|OF)-[B0-9][A-Z0-9\-]*$", re.I)
 # Emergency circuit regex: LE+CoreLetter (LEA1..LEH9, LEE1..LEE9), EL*, EM*, RE+CoreLetter, PE+CoreLetter.
 # CRITICAL: LE1..LE20 = L + Core E + 1..20 (NORMAL lighting on LN-*-E, NOT emergency!)
@@ -533,6 +590,20 @@ def classify_block(bl, bn, mode, is_em_layer):
     return (None, None)
 
 
+def is_rise_shaft(pts, arrows, ox, oy):
+    """A long diagonal 2-point line with an arrowhead at one of its ends is the shaft of a 입상/입하 symbol."""
+    (x1, y1), (x2, y2) = pts
+    ln = math.hypot(x2 - x1, y2 - y1)
+    ang = abs(math.degrees(math.atan2(y2 - y1, x2 - x1))) % 90
+    if ln < 1200 or not 8 < ang < 82:
+        return False
+    for ax, ay in arrows:
+        for ex, ey in ((x1 + ox, y1 + oy), (x2 + ox, y2 + oy)):
+            if math.hypot(ax - ex, ay - ey) < 700:
+                return True
+    return False
+
+
 def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
     """
     Faithful extraction of one electrical DXF. Returns a dict:
@@ -557,6 +628,21 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
     wires, fixtures, syms, ldb_pts = [], [], [], []
     ckt_texts, panel_pts, texts = [], [], []
     ref_texts = []             # "LG7a(3F)"-style notes: the symbol next to it belongs to ANOTHER floor
+    ref_items = []             # every "...(B2F)" note with its text, for the rise/drop markers
+    arrows = []                # arrowheads of 입상/입하 symbols (block "arrow")
+    for e0 in msp:
+        if e0.dxftype() == "INSERT" and dec(e0.dxf.name).lower() == "arrow":
+            # The block's geometry sits far from its base point, so the real position of the
+            # arrowhead is the centre of the transformed geometry, not the insertion point.
+            tmp = Sink()
+            flatten_into(e0, tmp)
+            pts = [(sg[0], sg[1]) for sg in tmp.segs] + [(sg[2], sg[3]) for sg in tmp.segs]
+            pts += [v for poly in tmp.fills for v in poly]
+            if pts:
+                ax = sum(v[0] for v in pts) / len(pts) + ox
+                ay = sum(v[1] for v in pts) / len(pts) + oy
+                if in_b(ax, ay):                                     # not the legend / sheet frame
+                    arrows.append((ax, ay))
     shapes = []                # closed shapes on wire layers, categorised after all texts are known
     cats = defaultdict(Sink)   # object-type category -> loose geometry (see elec_dxf categories)
     stats = {
@@ -579,6 +665,8 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
                 continue
             stats["text_total"] += 1
             cls = 0
+            if len(s) <= 40 and FLOOR_TOKEN_RE.search(s):
+                ref_items.append((px, py, s))
             if parse_ckt and len(s) <= 35 and OTHER_FLOOR_REF_RE.match(s):
                 ref_texts.append((px, py))
             elif parse_ckt and len(s) <= 35:
@@ -701,6 +789,9 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
             # boxes or symbol bodies and belong to 기타기호.
             wkind = "power" if mode == "power" else ("emerg" if is_em_layer else "normal")
             for pts in entity_polylines(e):
+                if len(pts) == 2 and is_rise_shaft(pts, arrows, ox, oy):
+                    cats["mk"].add_polyline(pts)      # 입상/입하 shaft: a symbol, never conduit
+                    continue
                 for i in range(len(pts) - 1):
                     x1, y1 = pts[i][0] + ox, pts[i][1] + oy
                     x2, y2 = pts[i + 1][0] + ox, pts[i + 1][1] + oy
@@ -760,6 +851,7 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
     return {
         "wires": wires, "fixtures": fixtures, "syms": syms, "ldbs": ldb_pts,
         "ckt_texts": ckt_texts, "panel_pts": panel_pts, "texts": texts, "ref_texts": ref_texts,
+        "rise": build_rise_markers(arrows, ref_items, ox, oy),
         "cats": cats, "stats": stats,
     }
 
@@ -1369,6 +1461,8 @@ def main():
                     if sk.segs or sk.fills
                 },
                 "tx": pack_texts(ex["texts"], proj, mm_per_unit),
+                # 입상/입하 markers: [x, y, [notes...], targetFloorCode|null]
+                "rise": [[*proj(rx, ry), notes, fl] for rx, ry, notes, fl in ex["rise"]],
             }
             mode_data[mode] = md
             matched_n = sum(1 for c in circuits_out if c["panel"])

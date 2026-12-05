@@ -219,6 +219,8 @@ export class CadFloorCanvas {
     this.blocks = new Map(); // blkKey -> { stroke, fill, texts, r }
     this.bgWires = { n: null, e: null, p: null };
     // Faithful drawing content: strand-count ticks, other annotations, callout boxes, CAD texts
+    this.rise = [];            // 입상/입하 markers: [x, y, [notes], targetFloorCode|null]
+    this.selectedRise = null;
     this.cats = {}; // object-type category -> { s: Path2D, f: Path2D }  (see tools/elec_dxf.py)
     this.texts = [];      // [x, y, h, str, cls, rot, align] sorted by height
     this.cktTextH = 0;    // typical circuit-name text height (world units)
@@ -512,6 +514,7 @@ export class CadFloorCanvas {
       e: buildSegPath(md.bgWe),
       p: buildSegPath(md.bgWp),
     };
+    this.rise = md.rise || [];
     this.cats = {};
     for (const [cat, g] of Object.entries(md.g || {})) {
       this.cats[cat] = { s: buildSegPath(g.s), f: buildFillPath(g.f) };
@@ -567,6 +570,7 @@ export class CadFloorCanvas {
     this.selectedPanelId = null;
     this.panelFocus = false;
     this.selectedUnlinked = null;
+    this.selectedRise = null;
     this.hovered = null;
     this._stopPulse();
 
@@ -581,7 +585,8 @@ export class CadFloorCanvas {
     this._notifyView();
   }
 
-  setSelection({ cktId = null, panelId = null, panelFocus = false, unlinked = null } = {}) {
+  setSelection({ cktId = null, panelId = null, panelFocus = false, unlinked = null, rise = null } = {}) {
+    this.selectedRise = rise;
     this.selectedCktId = cktId;
     this.selectedPanelId = panelId;
     this.panelFocus = panelFocus;
@@ -777,6 +782,18 @@ export class CadFloorCanvas {
       if (bestU) return bestU;
     }
 
+    // 3a. 입상/입하 markers
+    if (this.layers.mk && this.rise.length) {
+      const rr = Math.max(60, 14 / this.scale);
+      let bestR = null;
+      let bestRD2 = rr * rr;
+      for (const m of this.rise) {
+        const d2 = (m[0] - wx) ** 2 + (m[1] - wy) ** 2;
+        if (d2 < bestRD2) { bestRD2 = d2; bestR = m; }
+      }
+      if (bestR) return { type: "rise", id: "", obj: bestR };
+    }
+
     // 3b. Original CAD circuit-name texts (once they are legible)
     if (this.layers.labels && this.cktTextH * this.scale * FONT_K >= MIN_TEXT_PX) {
       const padW = 4 / this.scale;
@@ -840,6 +857,12 @@ export class CadFloorCanvas {
         Object.assign(document.createElement("strong"), { textContent: `${c.id} · ${c.kind}` }),
         Object.assign(document.createElement("span"), { textContent: `${brk}${c.sum ? ` · ${c.sum}` : ""}` }),
       );
+    } else if (hit.type === "rise") {
+      const m = hit.obj;
+      this.tooltip.replaceChildren(
+        Object.assign(document.createElement("strong"), { textContent: "입상·입하 (다른 층으로 연결)" }),
+        Object.assign(document.createElement("span"), { textContent: m[2].length ? m[2].join(", ") : "연결 표기 없음" }),
+      );
     } else if (hit.type === "panel") {
       const p = hit.obj;
       this.tooltip.replaceChildren(
@@ -866,13 +889,15 @@ export class CadFloorCanvas {
   _handleTap(sx, sy) {
     const hit = this._hitTest(sx, sy);
     if (!hit) {
-      if (this.selectedCktId || this.panelFocus || this.selectedUnlinked) {
+      if (this.selectedCktId || this.panelFocus || this.selectedUnlinked || this.selectedRise) {
         this.cb.onClearSelection?.();
       }
       return;
     }
     if (hit.type === "ckt") {
-      this.cb.onSelectCircuit?.(hit.obj);
+      this.cb.onSelectCircuit?.(hit.obj, hit.fx || null);
+    } else if (hit.type === "rise") {
+      this.cb.onSelectRise?.(hit.obj);
     } else if (hit.type === "panel") {
       this.cb.onSelectPanel?.(hit.id);
     } else if (hit.type === "unlinked") {
@@ -997,6 +1022,20 @@ export class CadFloorCanvas {
     drawCat("tr", "tr", pal.tray, pal.tray);              // cable trays / raceways
     drawCat("pn", "pn", pal.ldb, pal.ldbFill);            // panel outlines
     drawCat("mk", "mk", pal.ann, pal.annFill);            // arrows, equipment, other symbols
+    if (this.layers.mk && this.rise.length) {              // 입상/입하 markers: clickable rings
+      ctx.save();
+      ctx.lineWidth = Math.max(1.2, 1.5 / this.scale);
+      for (const m of this.rise) {
+        const sel = this.selectedRise === m;
+        ctx.globalAlpha = sel ? 1 : (m[2].length ? 0.75 : 0.35);
+        ctx.strokeStyle = pal.hiSky;
+        ctx.setLineDash(m[2].length || sel ? [] : [10 / this.scale, 8 / this.scale]);
+        ctx.beginPath();
+        ctx.arc(m[0], m[1], sel ? 62 : 52, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     drawCat("tb", "text", pal.ann, pal.annFill);          // frames/leaders around other text
     drawCat("cb", "labels", pal.ann, pal.annFill);        // frames around circuit names
 

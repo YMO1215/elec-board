@@ -1,21 +1,28 @@
 """
-Reclassify all floor JSONs (assets/floors/*.json + index.json) without requiring original DWG/DXF files:
+Reclassify floor JSONs (assets/floors/*.json + index.json) without requiring original DWG/DXF files:
 
 1. Vertical-riser zones (계단실, 엘리베이터, 엘리베이터홀, EPS실, PS실, EV기계실, ELEV.PIT):
    - Populates `floor["zones"]` from `tools/core_zones.py` along with nearby 입상/입하 riser notes.
    - Separates fixtures inside those zones out of floor branch circuits into `mode["zoneFx"]`.
-2. Adjacent-label-first circuit classification:
-   - Recognises all circuit texts in `tx` (including panel-matched labels previously left as cls=0).
-   - Filters out CONTROL NO / PSxx callout-stack headers so they don't steal fixture labels.
-   - Assigns every non-zone fixture to its closest kind-compatible adjacent circuit label first;
-     unlabeled fixtures (restrooms with a/b/c, mid-row fixtures, outlets with D/E only) fall back
-     to their existing wire-traced circuit if kind-compatible and non-outlier.
-   - Merges switch-group suffixes (LA5a / LA5b -> LA5) into the breaker circuit while keeping
-     aliases & sub counts.
-3. Preserves every CAD wire segment by moving wires of removed/empty circuits into bgWn/bgWe/bgWp.
-4. Rebuilds assets/floors/index.json cleanly.
+2. Legend-box fake fixture cleanup:
+   - Detects legend schedule boxes in `mode["g"]["lg"]` (호출표) and removes non-wired legend icons
+     so `unlinked` only contains real physical fixtures.
+3. Adjacent-label-first circuit classification + constrained row/wire recovery:
+   - Priority 0: Visually verified per-floor overrides (`tools/floor_overrides.py`).
+   - Priority 1: Closest kind-compatible adjacent circuit label (<= 2.3m light / 2.7m power),
+     plus ultra-close (<= 1.2m) cross-kind fallback for cold-storage/tenant panels (e.g. CL103/CL113).
+   - Priority 2: Unambiguous tight wire-component propagation (single circuit only, <= 45m span)
+     and strict same-row interpolation between two fixtures of the same circuit & kind.
+   - Priority 3: Existing wire-traced circuit fallback for unlabeled fixtures (non-outlier, kind-matched).
+   - Merges switch-group suffixes (LA5a / LA5b -> LA5) into the breaker circuit.
+4. Preserves all CAD wires in bgWn/bgWe/bgWp and rebuilds assets/floors/index.json.
+
+Usage:
+    python3 tools/reclassify_circuits.py                # all floors
+    python3 tools/reclassify_circuits.py --floor B2     # single floor + index.json
 """
 
+import argparse
 import json
 import math
 import os
@@ -25,12 +32,12 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core_zones import FLOOR_ZONES
+from floor_overrides import FLOOR_OVERRIDES
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FLOORS_DIR = os.path.join(ROOT, "assets", "floors")
 FLOORS = ["PIT", "B2", "B1", "1F", "2F", "3F", "4F", "5F", "6F", "RF"]
 
-# Block metadata (matches build_elec_cad.py)
 BLOCK_LABELS = {
     "nled40w": ("일반 LED 40W", "normal"),
     "eled40w": ("비상 LED 40W", "emerg"),
@@ -70,8 +77,6 @@ IGNORE_LABEL_RE = re.compile(
     r"^(?:PS\d+|M-\d+|W-\d+|TR\d+|C\d+|A\d+|S\d+|E\d+|F-\d+|B\d+F?|\d+F|H\d+|L\d|R\d|LCP|WP|SW|AV|TV|PDP|CCTV)$",
     re.I,
 )
-# Only promote cls==0 texts that clearly look like core/panel-specific circuit names
-# (never generic 2-char symbol/tenant tags like H1, L1, R1, R2).
 PROMOTE_CKT_RE = re.compile(
     r"^(?:L[A-H]|LE[A-H]|R[A-H]|RE[A-H]|P[A-H]|PE[A-H]|CL|CR|ER|PL|PR|HTP)[-]?[0-9]{1,3}(?:-\d{1,2})?[a-zA-Z]?$"
     r"|^(?:LE\d+-\d+|L\d+-\d+|R\d+-\d+)[a-zA-Z]?$"
@@ -134,7 +139,136 @@ def dist_to_rects(x, y, rects):
     return best
 
 
-def build_panel_lookup(panels, floor_code):
+def pt_seg_dist2(px, py, x1, y1, x2, y2):
+    dx, dy = x2 - x1, y2 - y1
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-6:
+        return (px - x1) ** 2 + (py - y1) ** 2
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / l2))
+    qx, qy = x1 + t * dx, y1 + t * dy
+    return (px - qx) ** 2 + (py - qy) ** 2
+
+
+def detect_legend_boxes(md):
+    """Connected components of g.lg.s (호출표 frames) -> list of [x0, y0, x1, y1]."""
+    lg = md.get("g", {}).get("lg", {}).get("s", [])
+    if not lg:
+        return []
+    n = len(lg) // 4
+    segs = [(lg[i], lg[i + 1], lg[i + 2], lg[i + 3]) for i in range(0, len(lg), 4)]
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    grid = defaultdict(list)
+    C = 25.0
+    for i, (x1, y1, x2, y2) in enumerate(segs):
+        for x, y in ((x1, y1), (x2, y2)):
+            gx, gy = int(x // C), int(y // C)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for j in grid.get((gx + dx, gy + dy), ()):
+                        if find(i) != find(j):
+                            ox1, oy1, ox2, oy2 = segs[j]
+                            if min(math.hypot(x - ox1, y - oy1), math.hypot(x - ox2, y - oy2)) <= 15.0:
+                                parent[find(i)] = find(j)
+            grid[(gx, gy)].append(i)
+
+    comps = defaultdict(list)
+    for i in range(n):
+        comps[find(i)].append(segs[i])
+    boxes = []
+    for cs in comps.values():
+        if len(cs) < 4:
+            continue
+        xs = [v for s in cs for v in (s[0], s[2])]
+        ys = [v for s in cs for v in (s[1], s[3])]
+        w, h = max(xs) - min(xs), max(ys) - min(ys)
+        if 30 <= w <= 950 and 20 <= h <= 650:
+            boxes.append([min(xs) - 8, min(ys) - 8, max(xs) + 8, max(ys) + 8])
+    return boxes
+
+
+def build_wire_index(flat_wires, touch_w):
+    """Build tight connected components of wire segments + spatial grid for point->comp lookup."""
+    if not flat_wires:
+        return [], {}, {}
+    n = len(flat_wires) // 4
+    segs = [(flat_wires[i], flat_wires[i + 1], flat_wires[i + 2], flat_wires[i + 3]) for i in range(0, len(flat_wires), 4)]
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    C = max(20.0, touch_w * 2.5)
+    ep_grid = defaultdict(list)
+    t2 = touch_w * touch_w
+    for i, (x1, y1, x2, y2) in enumerate(segs):
+        for x, y in ((x1, y1), (x2, y2)):
+            gx, gy = int(x // C), int(y // C)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for j in ep_grid.get((gx + dx, gy + dy), ()):
+                        if find(i) != find(j):
+                            ox1, oy1, ox2, oy2 = segs[j]
+                            if min((x - ox1) ** 2 + (y - oy1) ** 2, (x - ox2) ** 2 + (y - oy2) ** 2) <= t2:
+                                parent[find(i)] = find(j)
+            ep_grid[(gx, gy)].append(i)
+
+    # Spatial grid of segments for fast fixture-to-wire lookup
+    SC = 80.0
+    seg_grid = defaultdict(list)
+    comp_bounds = {}  # root -> [minx, miny, maxx, maxy]
+    for i, (x1, y1, x2, y2) in enumerate(segs):
+        r = find(i)
+        if r not in comp_bounds:
+            comp_bounds[r] = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
+        else:
+            b = comp_bounds[r]
+            if x1 < b[0]: b[0] = x1
+            if x2 < b[0]: b[0] = x2
+            if y1 < b[1]: b[1] = y1
+            if y2 < b[1]: b[1] = y2
+            if x1 > b[2]: b[2] = x1
+            if x2 > b[2]: b[2] = x2
+            if y1 > b[3]: b[3] = y1
+            if y2 > b[3]: b[3] = y2
+        gx0, gx1 = int(min(x1, x2) // SC), int(max(x1, x2) // SC)
+        gy0, gy1 = int(min(y1, y2) // SC), int(max(y1, y2) // SC)
+        if (gx1 - gx0) * (gy1 - gy0) <= 64:
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    seg_grid[(gx, gy)].append((i, r))
+    return segs, seg_grid, comp_bounds
+
+
+def wire_comps_touching(x, y, segs, seg_grid, max_w):
+    if not segs:
+        return set()
+    SC = 80.0
+    gx, gy = int(x // SC), int(y // SC)
+    rad = int(math.ceil(max_w / SC))
+    m2 = max_w * max_w
+    hits = set()
+    for dx in range(-rad, rad + 1):
+        for dy in range(-rad, rad + 1):
+            for i, r in seg_grid.get((gx + dx, gy + dy), ()):
+                if r in hits:
+                    continue
+                x1, y1, x2, y2 = segs[i]
+                if pt_seg_dist2(x, y, x1, y1, x2, y2) <= m2:
+                    hits.add(r)
+    return hits
+
+
+def build_panel_lookup(panels):
     by_norm = defaultdict(list)
     exact_panel_ckts = set()
     for p in panels:
@@ -168,14 +302,12 @@ def match_panel_row(ckt_id, mode, floor_code, by_norm):
             sc += 10
         return sc
 
-    cands_sorted = sorted(cands, key=score, reverse=True)
-    return cands_sorted[0]
+    return sorted(cands, key=score, reverse=True)[0]
 
 
 def base_circuit_id(raw_label, exact_panel_ckts):
     s = raw_label.strip()
     su = s.upper()
-    # Keep exact panel breaker ID if the panel itself lists a suffixed breaker
     if su in exact_panel_ckts:
         return s
     m = SUFFIX_RE.match(s)
@@ -189,7 +321,8 @@ def ckt_text_kind(label, mode, floor_code, by_norm):
         return "power"
     if EMERG_CKT_RE.match(label) and not CORE_E_NORM_RE.match(label):
         return "emerg"
-    # Check panel schedule (e.g. LE1-1 on LE-2-1 is emergency)
+    if re.match(r"^E\d+$", label, re.I):
+        return "emerg"
     hit = match_panel_row(label, mode, floor_code, by_norm)
     if hit and hit[0].get("kind") == "비상" and not re.match(r"^L[A-H]\d", label, re.I):
         return "emerg"
@@ -204,7 +337,6 @@ def build_zones(floor_data, floor_code):
     zones = []
     for zid, core, kind, name, rects in raw_zones:
         risers = set()
-        # Collect riser texts inside or close to this zone (filtered by core when applicable)
         for t in all_tx:
             txt = t[3].strip()
             if not RISER_TEXT_RE.search(txt):
@@ -225,7 +357,6 @@ def build_zones(floor_data, floor_code):
         tfloor = next((target_floor_code(n) for n in riser_list if target_floor_code(n)), None)
         if not tfloor and any("B2" in n for n in riser_list):
             tfloor = "B2"
-        # Center of largest rect for label placement
         best_r = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
         cx = round((best_r[0] + best_r[2]) / 2, 1)
         cy = round((best_r[1] + best_r[3]) / 2, 1)
@@ -248,11 +379,16 @@ def build_zones(floor_data, floor_code):
 def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ckts):
     md = floor_data[mode]
     mm = floor_data.get("mm") or 33.0
+    ov = FLOOR_OVERRIDES.get(floor_code, {}).get(mode, {})
+    extra_labels = {s.upper() for s in ov.get("extra_ckt_labels", set())}
+    ignore_labels = {s.upper() for s in ov.get("ignore_labels", set())}
+    box_assigns = ov.get("box_assign", [])
+    box_unlinks = ov.get("box_unlink", [])
+    extra_lg_boxes = ov.get("drop_legend_boxes", [])
 
-    # 1. Gather ALL existing fixtures with their previous circuit ID & metadata
+    # 1. Gather ALL existing fixtures + merge any circuit wires into bgW*
     old_ckt_meta = {}
     all_fixtures = []  # (x, y, bl, rot, sx, sy, old_ckt_id, old_kind)
-    # Preserve all wires from old circuits so we never lose CAD wiring
     old_wires_by_kind = {"normal": [], "emerg": [], "power": []}
     for c in md.get("circuits", []):
         old_ckt_meta[c["id"]] = c
@@ -270,7 +406,6 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         sy = u[7] if len(u) > 7 else 1
         ok = "비상전등" if (len(u) > 5 and u[5] == 1) else ("전열" if mode == "power" else "일반전등")
         all_fixtures.append((u[0], u[1], u[2], rot, sx, sy, None, ok))
-    # Idempotency: also include any previously separated zoneFx when re-running
     for zf in md.get("zoneFx", []):
         rot = zf[3] if len(zf) > 3 else 0
         sx = zf[7] if len(zf) > 7 else 1
@@ -278,7 +413,6 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         ok = "비상전등" if (len(zf) > 5 and zf[5] == 1) else ("전열" if mode == "power" else "일반전등")
         all_fixtures.append((zf[0], zf[1], zf[2], rot, sx, sy, None, ok))
 
-    # Merge all old circuit wires into bgWn/bgWe/bgWp so CAD wire drawing stays 100% lossless
     if old_wires_by_kind["normal"]:
         md["bgWn"] = (md.get("bgWn") or []) + old_wires_by_kind["normal"]
     if old_wires_by_kind["emerg"]:
@@ -286,7 +420,19 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
     if old_wires_by_kind["power"]:
         md["bgWp"] = (md.get("bgWp") or []) + old_wires_by_kind["power"]
 
-    # 2. Identify all circuit texts in md["tx"] + detect CONTROL NO / PSxx callout headers
+    # Build tight wire indices per kind
+    wire_touch_w = 300.0 / mm
+    fx_wire_w = 450.0 / mm
+    wire_idx = {
+        "normal": build_wire_index(md.get("bgWn", []), wire_touch_w),
+        "emerg": build_wire_index(md.get("bgWe", []), wire_touch_w),
+        "power": build_wire_index(md.get("bgWp", []), wire_touch_w),
+    }
+
+    # 2. Detect legend boxes (g.lg) to drop fake non-wired legend symbols
+    lg_boxes = detect_legend_boxes(md) + list(extra_lg_boxes)
+
+    # 3. Identify circuit texts in md["tx"]
     tx_list = md.get("tx", [])
     callout_anchors = []
     for t in tx_list:
@@ -294,19 +440,21 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         if re.search(r"CONTROL\s*NO|^PS\d{1,2}$|^\(PS\d+", s, re.I):
             callout_anchors.append((t[0], t[1]))
 
-    ckt_texts = []  # (idx, x, y, raw_str, base_id, kind)
+    ckt_texts = []  # [idx, x, y, raw_str, base_id, kind, is_callout]
     for idx, t in enumerate(tx_list):
         s = t[3].strip()
+        su = s.upper()
         cls = t[4] if len(t) > 4 else 0
-        if cls == 2:
+        if cls == 2 or su in ignore_labels:
             continue
         is_ckt = False
-        if cls == 1:
+        if su in extra_labels:
+            is_ckt = True
+        elif cls == 1:
             is_ckt = True
         elif len(s) >= 3 and not IGNORE_LABEL_RE.match(s) and PROMOTE_CKT_RE.match(s):
             is_ckt = True
         if is_ckt:
-            # Ensure cls=1 in tx so the CAD canvas makes it clickable & colored
             if len(t) < 5:
                 while len(t) < 4:
                     t.append(0)
@@ -317,42 +465,42 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             tkind = ckt_text_kind(bid, mode, floor_code, by_norm)
             ckt_texts.append([idx, t[0], t[1], s, bid, tkind, False])
 
-    # Mark stacked callout circuit lists (e.g., LA1 / LA2 directly under CONTROL NO: PS01 or beside PS15)
+    # Mark stacked callout lists under CONTROL NO / PSxx
     r_anchor = 2200.0 / mm
     r_stack_x = 550.0 / mm
     r_stack_y = 950.0 / mm
     for i, ct in enumerate(ckt_texts):
         _, x, y, _, _, _, _ = ct
-        near_anchor = any(abs(x - ax) <= r_anchor and abs(y - ay) <= r_anchor for ax, ay in callout_anchors)
-        if not near_anchor:
+        if not any(abs(x - ax) <= r_anchor and abs(y - ay) <= r_anchor for ax, ay in callout_anchors):
             continue
-        # Check if stacked vertically with another circuit text
-        has_stack = False
-        for j, ot in enumerate(ckt_texts):
-            if i == j:
-                continue
-            dx = abs(x - ot[1])
-            dy = abs(y - ot[2])
-            if dx <= r_stack_x and 4.0 <= dy <= r_stack_y:
-                has_stack = True
-                break
-        if has_stack:
-            ct[6] = True  # is_callout
+        if any(
+            i != j and abs(x - ot[1]) <= r_stack_x and 4.0 <= abs(y - ot[2]) <= r_stack_y
+            for j, ot in enumerate(ckt_texts)
+        ):
+            ct[6] = True
 
     direct_cands = [ct for ct in ckt_texts if not ct[6]]
 
-    # 3. Separate vertical-riser zone fixtures first!
+    # 4. Separate vertical-riser zone fixtures & drop fake legend-box symbols
     zone_fx = []
     floor_fixtures = []
+    dropped_legend = 0
     for item in all_fixtures:
         x, y, bl, rot, sx, sy, old_ckt, old_kind = item
+        fk = fixture_kind(bl, mode, old_kind)
+        # Drop fake legend icons inside g.lg boxes (only when NOT touching any electrical wire!)
+        if lg_boxes and pt_in_rects(x, y, lg_boxes, pad=4.0):
+            segs, sgrid, _ = wire_idx[fk]
+            if not wire_comps_touching(x, y, segs, sgrid, fx_wire_w):
+                dropped_legend += 1
+                continue
+        # Separate vertical-riser zone fixtures
         hit_zone = None
         for z in zones:
             if pt_in_rects(x, y, z["rects"], pad=4.0):
                 hit_zone = z
                 break
         if hit_zone is not None:
-            fk = fixture_kind(bl, mode, old_kind)
             kcode = 1 if fk == "emerg" else (2 if fk == "power" else 0)
             rec = [x, y, bl, rot, fixture_label(bl), kcode, hit_zone["id"]]
             if sx != 1 or sy != 1:
@@ -365,111 +513,207 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         else:
             floor_fixtures.append(item)
 
-    # 4. Classify non-zone fixtures:
-    #    Priority 1: Direct adjacent circuit label (kind-compatible, within R_DIRECT)
-    #    Priority 2: Existing wire-traced circuit (if kind-compatible & non-outlier)
+    # 5. Classify non-zone fixtures
     r_direct_mm = 2300.0 if mode == "light" else 2700.0
     r_direct = r_direct_mm / mm
+    r_ultraclose = 1250.0 / mm
 
-    # Spatial index on direct_cands
     CELL = 250.0
     cand_grid = defaultdict(list)
     for ct in direct_cands:
         cand_grid[(int(ct[1] // CELL), int(ct[2] // CELL))].append(ct)
     rad_cells = int(math.ceil(r_direct / CELL)) + 1
 
-    assigned_direct = {}  # fixture index -> (base_id, raw_label, kind)
-    fallback_cands = []   # (fixture index, old_ckt_id, kind)
+    assigned = {}  # fi -> (base_id, raw_label, source)
 
+    # Priority 0: Visually verified box_assign overrides
     for fi, item in enumerate(floor_fixtures):
-        x, y, bl, rot, sx, sy, old_ckt, old_kind = item
+        x, y, bl, _, _, _, _, old_kind = item
+        fk = fixture_kind(bl, mode, old_kind)
+        for rect, ckt_id, kf in box_assigns:
+            if kf and kf != fk:
+                continue
+            if rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
+                assigned[fi] = (ckt_id, ckt_id, "override")
+                break
+
+    # Priority 1: Direct adjacent circuit label
+    for fi, item in enumerate(floor_fixtures):
+        if fi in assigned:
+            continue
+        x, y, bl, _, _, _, _, old_kind = item
         fk = fixture_kind(bl, mode, old_kind)
         gx, gy = int(x // CELL), int(y // CELL)
         best = None
         best_score = r_direct
+        best_any = None
+        best_any_d = r_ultraclose
         for dx_c in range(-rad_cells, rad_cells + 1):
             for dy_c in range(-rad_cells, rad_cells + 1):
                 for ct in cand_grid.get((gx + dx_c, gy + dy_c), ()):
-                    if ct[5] != fk:
-                        continue
                     dx = ct[1] - x
                     dy = ct[2] - y
                     d = math.hypot(dx, dy)
-                    if d > r_direct:
-                        continue
-                    # Slight preference for labels placed right/below-right of the symbol (standard CAD convention)
-                    bias = 0.92 if (dx >= -15 and dy >= -20) else 1.0
-                    sc = d * bias
-                    if sc < best_score:
-                        best_score = sc
-                        best = ct
+                    if ct[5] == fk:
+                        if d <= r_direct:
+                            bias = 0.92 if (dx >= -15 and dy >= -20) else 1.0
+                            if d * bias < best_score:
+                                best_score = d * bias
+                                best = ct
+                    elif d <= best_any_d and re.match(r"^(?:CL|CR|L\d)", ct[4], re.I):
+                        # Ultra-close cross-kind fallback for tenant/cold-storage emergency lights (e.g. CL103/CL113)
+                        best_any_d = d
+                        best_any = ct
         if best is not None:
-            assigned_direct[fi] = (best[4], best[3], fk)
-        elif old_ckt:
-            old_base = base_circuit_id(old_ckt, exact_panel_ckts)
-            old_k = ckt_text_kind(old_base, mode, floor_code, by_norm)
-            if old_k == fk:
-                fallback_cands.append((fi, old_base, old_ckt, fk))
+            assigned[fi] = (best[4], best[3], "direct")
+        elif best_any is not None:
+            assigned[fi] = (best_any[4], best_any[3], "direct")
 
-    # Build provisional groups to filter out extreme outliers from fallback assignments
-    groups = defaultdict(list)  # base_id -> list of (fi, raw_label, is_direct)
-    for fi, (bid, raw_lbl, fk) in assigned_direct.items():
-        groups[bid].append((fi, raw_lbl, True))
+    # Priority 2a: Unambiguous tight wire-component propagation
+    # Map each wire component (per kind) to the set of circuit IDs touching it via directly-assigned fixtures or ckt_texts
+    for fk_key in (("power",) if mode == "power" else ("normal", "emerg")):
+        segs, sgrid, cbounds = wire_idx[fk_key]
+        if not segs:
+            continue
+        comp_ckts = defaultdict(set)
+        for fi, (bid, _, src) in assigned.items():
+            item = floor_fixtures[fi]
+            if fixture_kind(item[2], mode, item[7]) != fk_key:
+                continue
+            for r in wire_comps_touching(item[0], item[1], segs, sgrid, fx_wire_w):
+                comp_ckts[r].add(bid)
+        # Also allow a direct non-callout circuit text touching a wire component with no fixtures yet
+        tx_wire_w = 500.0 / mm
+        for ct in direct_cands:
+            if ct[5] != fk_key:
+                continue
+            for r in wire_comps_touching(ct[1], ct[2], segs, sgrid, tx_wire_w):
+                comp_ckts[r].add(ct[4])
+        # Propagate ONLY on single-circuit wire components with span <= 55m
+        max_span_w = 55000.0 / mm
+        for fi, item in enumerate(floor_fixtures):
+            if fi in assigned:
+                continue
+            if fixture_kind(item[2], mode, item[7]) != fk_key:
+                continue
+            hits = wire_comps_touching(item[0], item[1], segs, sgrid, fx_wire_w)
+            cand_bids = set()
+            for r in hits:
+                b = cbounds.get(r)
+                if b and math.hypot(b[2] - b[0], b[3] - b[1]) <= max_span_w:
+                    cset = comp_ckts.get(r, set())
+                    if len(cset) == 1:
+                        cand_bids.update(cset)
+            if len(cand_bids) == 1:
+                bid = next(iter(cand_bids))
+                assigned[fi] = (bid, bid, "wire")
 
-    # Add fallback fixtures only if they are reasonably close to their circuit's cluster (<= 9.5m)
-    # or if the circuit has no direct fixtures yet (e.g. restrooms/offices with a/b/c only).
-    max_fallback_mm = 9500.0
-    max_fallback_w = max_fallback_mm / mm
+    # Priority 2b: Strict same-row interpolation (straight auction-hall / parking rows)
+    # If an unlinked fixture sits strictly between two fixtures of the SAME circuit & kind on the same
+    # horizontal (±420mm) or vertical (±420mm) line, with NO fixture of a different circuit between them!
+    row_tol = 420.0 / mm
+    max_gap_w = 48000.0 / mm
+    by_kind_assigned = defaultdict(list)
+    for fi, (bid, _, _) in assigned.items():
+        it = floor_fixtures[fi]
+        by_kind_assigned[fixture_kind(it[2], mode, it[7])].append((it[0], it[1], bid))
+
+    for fi, item in enumerate(floor_fixtures):
+        if fi in assigned:
+            continue
+        x, y, bl, _, _, _, _, old_kind = item
+        fk = fixture_kind(bl, mode, old_kind)
+        pts = by_kind_assigned.get(fk, ())
+        if not pts:
+            continue
+        # Horizontal row check
+        left = [p for p in pts if abs(p[1] - y) <= row_tol and 0 < x - p[0] <= max_gap_w]
+        right = [p for p in pts if abs(p[1] - y) <= row_tol and 0 < p[0] - x <= max_gap_w]
+        if left and right:
+            nl = min(left, key=lambda p: x - p[0])
+            nr = min(right, key=lambda p: p[0] - x)
+            if nl[2] == nr[2] and (nr[0] - nl[0]) <= max_gap_w:
+                assigned[fi] = (nl[2], nl[2], "row")
+                continue
+        # Vertical column check
+        up = [p for p in pts if abs(p[0] - x) <= row_tol and 0 < y - p[1] <= max_gap_w]
+        dn = [p for p in pts if abs(p[0] - x) <= row_tol and 0 < p[1] - y <= max_gap_w]
+        if up and dn:
+            nu = min(up, key=lambda p: y - p[1])
+            nd = min(dn, key=lambda p: p[1] - y)
+            if nu[2] == nd[2] and (nd[1] - nu[1]) <= max_gap_w:
+                assigned[fi] = (nu[2], nu[2], "row")
+                continue
+
+    # Priority 3: Fallback to existing wire-traced circuit (kind-compatible & non-outlier)
+    max_fb_w = 9500.0 / mm
     fb_by_ckt = defaultdict(list)
-    for fi, bid, raw_lbl, fk in fallback_cands:
-        fb_by_ckt[bid].append((fi, raw_lbl, fk))
+    for fi, item in enumerate(floor_fixtures):
+        if fi in assigned:
+            continue
+        old_ckt = item[6]
+        if not old_ckt:
+            continue
+        fk = fixture_kind(item[2], mode, item[7])
+        old_base = base_circuit_id(old_ckt, exact_panel_ckts)
+        if old_base.upper() in ignore_labels:
+            continue
+        if ckt_text_kind(old_base, mode, floor_code, by_norm) == fk:
+            fb_by_ckt[old_base].append((fi, old_ckt))
+
+    assigned_pts_by_ckt = defaultdict(list)
+    for fi, (bid, _, _) in assigned.items():
+        assigned_pts_by_ckt[bid].append((floor_fixtures[fi][0], floor_fixtures[fi][1]))
 
     for bid, items in fb_by_ckt.items():
-        direct_pts = [(floor_fixtures[fi][0], floor_fixtures[fi][1]) for fi, _, _ in groups.get(bid, ())]
-        if direct_pts:
-            # Keep fallback fixtures connected within max_fallback_w of direct cluster (iterative growth up to 2 hops for long rows!)
-            cluster = list(direct_pts)
-            remaining = list(items)
+        cluster = list(assigned_pts_by_ckt.get(bid, ()))
+        if cluster:
+            rem = list(items)
             for _ in range(3):
-                added = []
-                next_rem = []
-                for entry in remaining:
-                    fi = entry[0]
+                added, next_rem = [], []
+                for fi, raw_lbl in rem:
                     fx, fy = floor_fixtures[fi][0], floor_fixtures[fi][1]
-                    if any(math.hypot(fx - cx, fy - cy) <= max_fallback_w for cx, cy in cluster):
-                        groups[bid].append((fi, entry[1], False))
+                    if any(math.hypot(fx - cx, fy - cy) <= max_fb_w for cx, cy in cluster):
+                        assigned[fi] = (bid, raw_lbl, "fallback")
                         added.append((fx, fy))
                     else:
-                        next_rem.append(entry)
+                        next_rem.append((fi, raw_lbl))
                 if not added:
                     break
                 cluster.extend(added)
-                remaining = next_rem
+                rem = next_rem
         else:
-            # Pure fallback circuit (e.g., restroom L1-1 or outlet circuit RA-1): keep compact cluster
-            pts = [(floor_fixtures[fi][0], floor_fixtures[fi][1]) for fi, _, _ in items]
+            pts = [(floor_fixtures[fi][0], floor_fixtures[fi][1]) for fi, _ in items]
             if len(pts) <= 2:
-                for fi, raw_lbl, _ in items:
-                    groups[bid].append((fi, raw_lbl, False))
+                for fi, raw_lbl in items:
+                    assigned[fi] = (bid, raw_lbl, "fallback")
             else:
                 mx = sorted(p[0] for p in pts)[len(pts) // 2]
                 my = sorted(p[1] for p in pts)[len(pts) // 2]
-                for fi, raw_lbl, _ in items:
+                for fi, raw_lbl in items:
                     fx, fy = floor_fixtures[fi][0], floor_fixtures[fi][1]
-                    if math.hypot(fx - mx, fy - my) <= 18000.0 / mm or any(
-                        math.hypot(fx - ox, fy - oy) <= max_fallback_w
-                        for ofi, _, _ in items if ofi != fi
-                        for ox, oy in [(floor_fixtures[ofi][0], floor_fixtures[ofi][1])]
-                    ):
-                        groups[bid].append((fi, raw_lbl, False))
+                    if math.hypot(fx - mx, fy - my) <= 18000.0 / mm:
+                        assigned[fi] = (bid, raw_lbl, "fallback")
 
-    # Track which floor_fixtures were assigned
-    assigned_fis = set()
-    for bid, entries in groups.items():
-        for fi, _, _ in entries:
-            assigned_fis.add(fi)
+    # Apply visually verified box_unlink overrides (if any)
+    if box_unlinks:
+        for fi in list(assigned.keys()):
+            x, y = floor_fixtures[fi][0], floor_fixtures[fi][1]
+            bid = assigned[fi][0]
+            for rect, target_ckt in box_unlinks:
+                if target_ckt and norm(target_ckt) != norm(bid):
+                    continue
+                if rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]:
+                    del assigned[fi]
+                    break
 
-    # 5. Build final circuits & unlinked arrays
+    # 6. Build final circuits & unlinked lists
+    groups = defaultdict(list)
+    src_counts = Counter()
+    for fi, (bid, raw_lbl, src) in assigned.items():
+        groups[bid].append((fi, raw_lbl))
+        src_counts[src] += 1
+
     new_circuits = []
     for bid in sorted(groups.keys()):
         entries = groups[bid]
@@ -479,8 +723,9 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
         sub_counts = Counter()
         aliases = set()
         type_counts = Counter()
-        for fi, raw_lbl, _ in entries:
-            x, y, bl, rot, sx, sy, _, _ = floor_fixtures[fi]
+        kind_votes = Counter()
+        for fi, raw_lbl in entries:
+            x, y, bl, rot, sx, sy, _, old_kind = floor_fixtures[fi]
             rec = [x, y, bl]
             if rot or sx != 1 or sy != 1:
                 rec.append(rot)
@@ -488,13 +733,16 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
                 rec.extend([sx, sy])
             fxs.append(rec)
             type_counts[fixture_label(bl)] += 1
+            kind_votes[fixture_kind(bl, mode, old_kind)] += 1
             if raw_lbl and norm(raw_lbl) != norm(bid):
                 aliases.add(raw_lbl)
                 sub_counts[raw_lbl] += 1
             elif raw_lbl:
                 sub_counts[raw_lbl] += 1
 
-        ckind_code = ckt_text_kind(bid, mode, floor_code, by_norm)
+        ckind_code = "power" if mode == "power" else (
+            "emerg" if (ckt_text_kind(bid, mode, floor_code, by_norm) == "emerg" or kind_votes["emerg"] > kind_votes["normal"]) else "normal"
+        )
         ckind = "전열" if mode == "power" else ("비상전등" if ckind_code == "emerg" else "일반전등")
         xs = sorted(f[0] for f in fxs)
         ys = sorted(f[1] for f in fxs)
@@ -510,14 +758,13 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             "n": len(fxs),
             "sum": summary,
             "fx": fxs,
-            "w": [],  # Circuit wires are rendered as neutral CAD background; no per-circuit wire highlight
+            "w": [],
         }
         if aliases:
             cobj["alias"] = sorted(aliases)
         if len(sub_counts) > 1:
             cobj["sub"] = dict(sorted(sub_counts.items()))
 
-        # Attach panel / breaker info (prefer existing metadata if same panel, else match fresh)
         hit = match_panel_row(bid, mode, floor_code, by_norm)
         if hit:
             p, r = hit
@@ -528,14 +775,10 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
             cobj["pKind"] = p.get("kind", "")
             cobj["side"] = r.get("side", "")
             cobj["slot"] = r.get("slot", 0)
-            if r.get("load"):
-                cobj["load"] = r["load"]
-            if r.get("spec"):
-                cobj["spec"] = r["spec"]
-            if r.get("model"):
-                cobj["model"] = r["model"]
-            if p.get("from"):
-                cobj["from"] = p["from"]
+            if r.get("load"): cobj["load"] = r["load"]
+            if r.get("spec"): cobj["spec"] = r["spec"]
+            if r.get("model"): cobj["model"] = r["model"]
+            if p.get("from"): cobj["from"] = p["from"]
         elif bid in old_ckt_meta:
             om = old_ckt_meta[bid]
             for k in ("panel", "pName", "pFloor", "pLoc", "pKind", "side", "slot", "load", "spec", "model", "from"):
@@ -546,7 +789,7 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
 
     new_unlinked = []
     for fi, item in enumerate(floor_fixtures):
-        if fi in assigned_fis:
+        if fi in assigned:
             continue
         x, y, bl, rot, sx, sy, _, old_kind = item
         fk = fixture_kind(bl, mode, old_kind)
@@ -564,9 +807,18 @@ def reclassify_mode(floor_data, floor_code, mode, zones, by_norm, exact_panel_ck
     md["zoneFixtures"] = len(zone_fx)
     md["fixtures"] = md["linkedFixtures"] + md["unlinkedFixtures"] + md["zoneFixtures"]
 
-    direct_n = len(assigned_direct)
-    fallback_n = md["linkedFixtures"] - direct_n
-    return direct_n, fallback_n, md["unlinkedFixtures"], len(zone_fx), len(new_circuits)
+    return {
+        "ckts": len(new_circuits),
+        "linked": md["linkedFixtures"],
+        "direct": src_counts["direct"],
+        "wire": src_counts["wire"],
+        "row": src_counts["row"],
+        "fallback": src_counts["fallback"],
+        "override": src_counts["override"],
+        "zone": len(zone_fx),
+        "unlinked": len(new_unlinked),
+        "legend_dropped": dropped_legend,
+    }
 
 
 def rebuild_index():
@@ -602,28 +854,36 @@ def rebuild_index():
         json.dump({"floors": floors_summary, "search": search_rows}, f, ensure_ascii=False, separators=(",", ":"))
 
 
+def process_floor(code):
+    path = os.path.join(FLOORS_DIR, f"{code}.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    by_norm, exact_panel_ckts = build_panel_lookup(data.get("panels", []))
+    zones = build_zones(data, code)
+    stats = {}
+    for mode in ("light", "power"):
+        st = reclassify_mode(data, code, mode, zones, by_norm, exact_panel_ckts)
+        stats[mode] = st
+        print(
+            f"{code:4s} {mode:5s} | ckts={st['ckts']:3d} | linked={st['linked']:4d} "
+            f"(dir={st['direct']:4d} wire={st['wire']:3d} row={st['row']:3d} fb={st['fallback']:3d} ov={st['override']:3d}) "
+            f"| zone={st['zone']:3d} unlnk={st['unlinked']:4d} lg_drop={st['legend_dropped']:3d}"
+        )
+    data["zones"] = zones
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    return stats
+
+
 def main():
-    print(f"{'Floor':4s} {'Mode':5s} | {'Ckts':4s} | {'Direct':6s} {'Fallbk':6s} {'Zone':5s} {'Unlnk':5s}")
-    print("-" * 55)
-    for code in FLOORS:
-        path = os.path.join(FLOORS_DIR, f"{code}.json")
-        if not os.path.exists(path):
-            continue
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-
-        by_norm, exact_panel_ckts = build_panel_lookup(data.get("panels", []), code)
-        zones = build_zones(data, code)
-        for mode in ("light", "power"):
-            dn, fn, un, zn, cn = reclassify_mode(data, code, mode, zones, by_norm, exact_panel_ckts)
-            print(f"{code:4s} {mode:5s} | {cn:4d} | {dn:6d} {fn:6d} {zn:5d} {un:5d}")
-
-        data["zones"] = zones
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--floor", action="append", help="Specific floor code(s) to reclassify")
+    args = ap.parse_args()
+    targets = args.floor if args.floor else FLOORS
+    for code in targets:
+        process_floor(code)
     rebuild_index()
-    print("Rebuilt assets/floors/*.json and assets/floors/index.json successfully.")
+    print("Done.")
 
 
 if __name__ == "__main__":

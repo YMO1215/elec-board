@@ -100,4 +100,27 @@ FLOOR_OVERRIDES = {
             "drop_legend_boxes": [],
         },
     },
+    "2F": {
+        "light": {
+            "extra_ckt_labels": {"LE1-1", "LE1-2"},
+            "ignore_labels": set(),
+            # Visually verified 2F LEE2 (PS13: LEE2a, LEE2b) row + top-margin legend dots
+            "box_assign": [
+                ([7420, 1760, 8400, 1960], "LEE2", "normal"),
+            ],
+            "box_unlink": [],
+            "drop_legend_boxes": [[0, 0, 10000, 155]],
+        },
+        "power": {
+            "extra_ckt_labels": {
+                "T1-1", "T1-2", "T2-1", "T2-2", "T3-1", "T3-2", "T4-1", "T4-2",
+                "T5-1", "T5-2", "T6-1", "T6-2", "T7-1", "T7-2", "T8-1", "T8-2",
+                "T9-1", "T9-2", "T10-1", "T10-2", "T21-2", "T21-3", "RU-1",
+            },
+            "ignore_labels": set(),
+            "box_assign": [],
+            "box_unlink": [],
+            "drop_legend_boxes": [],
+        },
+    },
 }

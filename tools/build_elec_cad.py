@@ -118,6 +118,7 @@ CKT_RE = re.compile(
     r"^(?:L[A-H]|LE[A-H]|R[A-H]|RE[A-H]|P[A-H]|PE[A-H]|L\d|R\d|PL|PR|HTP)[-]?[0-9]{1,3}[a-z]?$"
 )
 IGNORE_CKT_RE = re.compile(r"^(?:PS\d+|M-\d+|W-\d+|L\d{2,}|E\d+|C\d+|P\d+|A\d+|S\d+)$", re.I)
+OTHER_FLOOR_REF_RE = re.compile(r"^[A-Z]{1,3}[A-Z0-9\-]*\d+[a-z]?\s*\(\s*(?:B?\d+|PIT|RF)F?\s*\)$", re.I)
 PANEL_TEXT_RE = re.compile(r"^(?:LN|LE|EL|L|CL|EP|LP|TP|OF)-[B0-9][A-Z0-9\-]*$", re.I)
 # Emergency circuit regex: LE+CoreLetter (LEA1..LEH9, LEE1..LEE9), EL*, EM*, RE+CoreLetter, PE+CoreLetter.
 # CRITICAL: LE1..LE20 = L + Core E + 1..20 (NORMAL lighting on LN-*-E, NOT emergency!)
@@ -555,6 +556,7 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
 
     wires, fixtures, syms, ldb_pts = [], [], [], []
     ckt_texts, panel_pts, texts = [], [], []
+    ref_texts = []             # "LG7a(3F)"-style notes: the symbol next to it belongs to ANOTHER floor
     shapes = []                # closed shapes on wire layers, categorised after all texts are known
     cats = defaultdict(Sink)   # object-type category -> loose geometry (see elec_dxf categories)
     stats = {
@@ -577,7 +579,9 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
                 continue
             stats["text_total"] += 1
             cls = 0
-            if parse_ckt and len(s) <= 35:
+            if parse_ckt and len(s) <= 35 and OTHER_FLOOR_REF_RE.match(s):
+                ref_texts.append((px, py))
+            elif parse_ckt and len(s) <= 35:
                 if PANEL_TEXT_RE.match(s):
                     panel_pts.append((px, py, s.upper()))
                     cls = 2
@@ -755,7 +759,7 @@ def extract_elec(dxf_path, ox, oy, mode, bounds, mm_per_unit, block_dict):
 
     return {
         "wires": wires, "fixtures": fixtures, "syms": syms, "ldbs": ldb_pts,
-        "ckt_texts": ckt_texts, "panel_pts": panel_pts, "texts": texts,
+        "ckt_texts": ckt_texts, "panel_pts": panel_pts, "texts": texts, "ref_texts": ref_texts,
         "cats": cats, "stats": stats,
     }
 
@@ -770,7 +774,7 @@ def pt_seg_dist2(px, py, x1, y1, x2, y2):
     return (px - qx) ** 2 + (py - qy) ** 2
 
 
-def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
+def trace_circuits_3stage(wires, fixtures, ckt_texts, mode, ref_texts=()):
     """
     3-Stage Precision CAD Circuit Topology Tracer:
       Stage 1: Strict normal/emerg/power kind separation + direct per-fixture ETEXT binding (<= 2.8m)
@@ -779,7 +783,7 @@ def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
     """
     kinds = ("normal", "emerg") if mode == "light" else ("power",)
 
-    ckt_groups = defaultdict(lambda: {"labels": [], "fixtures": [], "wires": [], "kind": "normal"})
+    ckt_groups = defaultdict(lambda: {"labels": [], "fixtures": [], "wires": [], "kind": "normal", "direct": set()})
     kind_votes = defaultdict(Counter)
     for cx, cy, label, tkind, _ in ckt_texts:
         ckt_groups[label]["labels"].append((cx, cy))
@@ -816,10 +820,20 @@ def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
 
         # --- STAGE 1: Direct per-fixture same-kind label binding (<= 2,800mm) ---
         fx_assigned = [None] * len(k_fx)
+        fx_direct = set()
+        fx_foreign = set()   # fixtures whose nearest note says "(3F)": never linked to a circuit here
         for i, f in enumerate(k_fx):
             hit = nearest_tx(f[0], f[1], 2800.0)
             if hit is not None:
+                d_hit = ((hit[0] - f[0]) ** 2 + (hit[1] - f[1]) ** 2) ** 0.5
+                d_ref = min((((rx - f[0]) ** 2 + (ry - f[1]) ** 2) ** 0.5 for rx, ry in ref_texts), default=1e9)
+                if d_ref < d_hit and d_ref < 2800.0:
+                    fx_foreign.add(i)
+                    continue
                 fx_assigned[i] = hit[2]
+                fx_direct.add(i)     # its own circuit name stands next to it: trustworthy
+            elif ref_texts and any(((rx - f[0]) ** 2 + (ry - f[1]) ** 2) ** 0.5 < 2800.0 for rx, ry in ref_texts):
+                fx_foreign.add(i)
 
         # --- STAGE 2: Precision same-kind wire graph (350mm endpoint snap + 220mm T-junction) ---
         n_w = len(k_wires)
@@ -942,7 +956,7 @@ def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
 
         # Propagate along same-kind wire components for Stage 2 unlabeled fixtures
         for i, f in enumerate(k_fx):
-            if fx_assigned[i] is not None:
+            if fx_assigned[i] is not None or i in fx_foreign:
                 continue
             comp = fx_comp[i]
             if comp >= 0 and comp in comp_seeds:
@@ -952,7 +966,7 @@ def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
                     fx_assigned[i] = next(iter(uniq))
                 else:
                     best = min(seeds, key=lambda s: (s[0] - f[0]) ** 2 + (s[1] - f[1]) ** 2)
-                    if (best[0] - f[0]) ** 2 + (best[1] - f[1]) ** 2 <= 12000.0 ** 2:
+                    if (best[0] - f[0]) ** 2 + (best[1] - f[1]) ** 2 <= 6000.0 ** 2:
                         fx_assigned[i] = best[2]
 
         # Record assigned vs honestly unlinked fixtures
@@ -960,6 +974,8 @@ def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
             cid = fx_assigned[i]
             if cid is not None:
                 ckt_groups[cid]["fixtures"].append(f)
+                if i in fx_direct:
+                    ckt_groups[cid]["direct"].add(id(f))
             else:
                 unlinked_fixtures.append(f)
 
@@ -982,6 +998,52 @@ def trace_circuits_3stage(wires, fixtures, ckt_texts, mode):
                 bg_wires.append(seg)
 
     return ckt_groups, unlinked_fixtures, bg_wires
+
+
+SWITCH_SUFFIX_RE = re.compile(r"^(.*\d)([a-z])$")
+OUTLIER_MM = 9000.0   # a fixture this far from every sibling of its circuit is a mis-link
+
+
+def merge_switch_groups(ckt_groups):
+    """LD3a / LD3b are two SWITCH groups on ONE breaker (LD3). The breaker schedule only knows
+    LD3, so a/b groups are merged into the base circuit; the original names stay as aliases and
+    the per-switch fixture counts are kept in `sub`."""
+    merged = {}
+    for cid, grp in ckt_groups.items():
+        m = SWITCH_SUFFIX_RE.match(cid)
+        base = m.group(1) if m else cid
+        g = merged.setdefault(base, {"labels": [], "fixtures": [], "wires": [], "kind": grp["kind"],
+                                     "alias": [], "sub": {}, "direct": set()})
+        g["direct"] |= grp["direct"]
+        g["labels"].extend(grp["labels"])
+        g["fixtures"].extend(grp["fixtures"])
+        g["wires"].extend(grp["wires"])
+        g["alias"].append(cid)
+        if grp["fixtures"]:
+            g["sub"][cid] = len(grp["fixtures"])
+    return merged
+
+
+def drop_outliers(groups, unlinked):
+    """Fixtures isolated from the rest of their circuit are almost certainly wrong links
+    (a label of a neighbouring zone, a note for another floor ...). An honest `unlinked` beats a wrong link."""
+    moved = []
+    for cid, g in groups.items():
+        fxs = g["fixtures"]
+        if len(fxs) < 3:
+            continue
+        keep = []
+        for i, f in enumerate(fxs):
+            nn = min((((f[0] - o[0]) ** 2 + (f[1] - o[1]) ** 2) ** 0.5 for j, o in enumerate(fxs) if j != i), default=0)
+            # Only links inherited through a wire network are doubted; a fixture with its own
+            # circuit name beside it is kept even when it stands alone in its room.
+            if nn > OUTLIER_MM and id(f) not in g["direct"]:
+                moved.append((cid, f))
+                unlinked.append(f)
+            else:
+                keep.append(f)
+        g["fixtures"] = keep
+    return moved
 
 
 def to_int_xy(x, y, bounds, w, h):
@@ -1163,7 +1225,15 @@ def main():
                             sx, sy = nl[0], nl[1]
                     floor_panel_coords[pname] = to_int_xy(sx, sy, bounds, w, h)
 
-            ckt_groups, unlinked_fx, bg_wires = trace_circuits_3stage(wires, fixtures, ckt_texts, mode)
+            ckt_groups, unlinked_fx, bg_wires = trace_circuits_3stage(
+                wires, fixtures, ckt_texts, mode, ex["ref_texts"])
+            n_raw_groups = len(ckt_groups)
+            ckt_groups = merge_switch_groups(ckt_groups)
+            outliers = drop_outliers(ckt_groups, unlinked_fx)
+            if outliers:
+                print(f"         dropped {len(outliers)} outlier link(s) (>{OUTLIER_MM/1000:.0f}m from siblings) -> unlinked: "
+                      + ", ".join(sorted({c for c, _ in outliers})[:12]))
+            print(f"         circuits: {n_raw_groups} labels -> {len(ckt_groups)} breaker circuits (a/b switch groups merged)")
 
             circuits_out = []
             linked_fx_total = 0
@@ -1210,6 +1280,11 @@ def main():
                     "sum": summary,
                     "fx": fx_objs,
                 }
+                aliases = sorted(a for a in grp["alias"] if a != ckt_id)
+                if aliases:
+                    entry["alias"] = aliases                    # e.g. LD3a, LD3b (switch groups)
+                if len(grp["sub"]) > 1:
+                    entry["sub"] = dict(sorted(grp["sub"].items()))   # fixtures per switch group
                 if w_flat:
                     entry["w"] = w_flat
                 if info:
@@ -1247,6 +1322,8 @@ def main():
                     })
                     global_search.append([code, mode, ckt_id, "", label, "", 0, ck_kind])
 
+                for al in aliases:   # searching "LD3a" must find the merged LD3 circuit as well
+                    global_search.append(global_search[-1][:2] + [al] + global_search[-1][3:])
                 circuits_out.append(entry)
 
             # Separate unlinked fixtures cleanly (never forced into wrong circuits!)
@@ -1352,6 +1429,7 @@ def main():
 
         floor_obj = {
             "v": 3,
+            "mm": round(mm_per_unit, 2),   # millimetres per canvas unit
             "code": code,
             "name": label,
             "w": w,

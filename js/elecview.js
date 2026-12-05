@@ -7,7 +7,7 @@ import { CadFloorCanvas } from "./cadcanvas.js";
 
 // Bump whenever assets/floors/*.json is regenerated (cad2 = faithful extraction; cad3 = every object
 // categorised by type so each layer toggle is independent).
-const DATA_VER = "cad4";
+const DATA_VER = "cad5";
 const DATA_SCHEMA = 3;
 const INDEX_URL = `assets/floors/index.json?v=${DATA_VER}`;
 const FLOOR_URL = (code) => `assets/floors/${code}.json?v=${DATA_VER}`;
@@ -15,6 +15,8 @@ const SPARE_RE = /^(SP|SPARE|예비)$/i;
 const ZOOM_STEP = 1.45;
 
 const norm = (s) => String(s ?? "").trim().toUpperCase().replace(/[\s\-_]/g, "");
+// A circuit is found by its breaker id (LD3) or by any switch-group alias (LD3a, LD3b).
+const matchesCkt = (c, id) => norm(c.id) === norm(id) || (c.alias || []).some((a) => norm(a) === norm(id));
 
 const VIEW_KEY = "elecview.last";
 
@@ -218,6 +220,7 @@ export function renderElecMap(section) {
       c.load ? `부하: ${c.load}` : "",
       c.spec || "",
       c.model || "",
+      c.sub ? `스위치 구분: ${Object.entries(c.sub).map(([k, v]) => `${k} ${v}개`).join(" · ")}` : "",
       c.from ? `상위: ${c.from}` : "",
     ].filter(Boolean);
 
@@ -320,8 +323,9 @@ export function renderElecMap(section) {
     const spareCnt = p.rows.filter((r) => SPARE_RE.test(r.ckt) || SPARE_RE.test(r.load)).length;
     const shown = p.rows.filter((r) => showSpare || !(SPARE_RE.test(r.ckt) || SPARE_RE.test(r.load)));
 
-    const lightByCkt = new Map(curData.light.circuits.map((c) => [norm(c.id), c]));
-    const powerByCkt = new Map(curData.power.circuits.map((c) => [norm(c.id), c]));
+    const byCkt = (list) => new Map(list.flatMap((c) => [c.id, ...(c.alias || [])].map((k) => [norm(k), c])));
+    const lightByCkt = byCkt(curData.light.circuits);
+    const powerByCkt = byCkt(curData.power.circuits);
 
     const bank = (side) => h("div", { class: "pt-bank" },
       h("p", { class: "pt-side" }, `${side}측`),
@@ -404,7 +408,7 @@ export function renderElecMap(section) {
     if (curData) {
       cad.setFloorMode(curData, curMode, { refit: !focusCktId });
       if (focusCktId) {
-        const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(focusCktId));
+        const hit = curData[curMode].circuits.find((c) => matchesCkt(c, focusCktId));
         if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
       }
       paintTable(false);
@@ -452,7 +456,7 @@ export function renderElecMap(section) {
       cad.setArchData(archData);
       cad.setFloorMode(data, curMode, { refit: true });
       if (focusCktId) {
-        const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(focusCktId));
+        const hit = curData[curMode].circuits.find((c) => matchesCkt(c, focusCktId));
         if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
       }
       paintTable(false);
@@ -512,7 +516,7 @@ export function renderElecMap(section) {
 
   function jumpTo(t) {
     if (t.fl === curFloor && t.md === curMode && curData) {
-      const hit = curData[curMode].circuits.find((c) => norm(c.id) === norm(t.ckt));
+      const hit = curData[curMode].circuits.find((c) => matchesCkt(c, t.ckt));
       if (hit) { selectCircuit(hit, { scrollMap: true, autoZoom: true }); return; }
     }
     loadFloor(t.fl, t.md, t.ckt);

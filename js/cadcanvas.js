@@ -537,6 +537,7 @@ export class CadFloorCanvas {
 
     for (const c of md.circuits) {
       this.cktById.set(c.id, c);
+      for (const al of c.alias || []) this.cktById.set(al, c); // switch groups (LD3a, LD3b) -> LD3
       if (c.w && c.w.length) {
         const p = buildSegPath(c.w);
         if (p) this.cktWirePaths.set(c.id, p);
